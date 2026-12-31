@@ -1,7 +1,7 @@
 import React from "react";
-import { useListMaterials, getListMaterialsQueryKey, useListLearners } from "@workspace/api-client-react";
+import { useListMaterials, useListLearners } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
-import { apiUrl } from "@/lib/api-url";
+import { FileLink } from "@/components/file-link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileText, BookOpen, ClipboardList, Link } from "lucide-react";
@@ -20,11 +20,7 @@ export default function LearnerMaterials() {
   const { user } = useAuth();
   const { data: allLearners } = useListLearners();
   const myLearner = allLearners?.find(l => l.userId === user?.id);
-  const params = myLearner ? { classId: myLearner.classId ?? undefined } : undefined;
-
-  const { data: materials, isLoading } = useListMaterials(params, {
-    query: { queryKey: getListMaterialsQueryKey(params), enabled: !!myLearner },
-  });
+  const { data: materials, isLoading } = useListMaterials();
 
   if (isLoading) return <div className="grid gap-4 md:grid-cols-2">{[1,2,3,4].map(i => <Skeleton key={i} className="h-32 rounded-xl" />)}</div>;
 
@@ -53,9 +49,9 @@ export default function LearnerMaterials() {
                     {m.subjectName && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">{m.subjectName}</span>}
                   </div>
                   {m.fileUrl && (
-                    <a href={apiUrl(m.fileUrl)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                    <FileLink url={m.fileUrl} className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">
                       <Link className="h-3 w-3" /> Open resource
-                    </a>
+                    </FileLink>
                   )}
                   <p className="text-xs text-muted-foreground mt-2">{new Date(m.createdAt).toLocaleDateString("en-ZA")}</p>
                 </CardContent>

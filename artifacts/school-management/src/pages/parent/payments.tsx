@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { openPaymentSlipWindow, printPaymentSlip } from "@/lib/payment-slip";
 import { CheckCircle, CreditCard, Printer } from "lucide-react";
 
-function fmt(n: number) { return `R ${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
+function fmt(n: number) { return `R\u00a0${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
 function fmtDate(d: string | null | undefined) {
   if (!d) return "—";
   return new Date(d).toLocaleDateString("en-ZA", { dateStyle: "medium" });
@@ -22,6 +22,12 @@ const METHOD_LABELS: Record<string, string> = {
   direct_deposit: "Direct Deposit",
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  completed: "Confirmed",
+  pending: "Waiting for confirmation",
+  failed: "Not received",
+};
+
 export default function ParentPayments() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -33,7 +39,7 @@ export default function ParentPayments() {
   const myPayments = (payments ?? []).filter(p => myLearnerIds.includes(p.learnerId));
   const [printingId, setPrintingId] = useState<number | null>(null);
 
-  const totalPaid = myPayments.reduce((s, p) => s + p.amount, 0);
+  const totalPaid = myPayments.filter(p => p.status === "completed").reduce((s, p) => s + p.amount, 0);
 
   const handlePrintSlip = async (paymentId: number) => {
     const printWindow = openPaymentSlipWindow();
@@ -106,8 +112,8 @@ export default function ParentPayments() {
                       {printingId === p.id ? "Preparing..." : "Print Slip"}
                     </Button>
                     <div className="text-right">
-                    <p className="font-bold text-green-600">{fmt(p.amount)}</p>
-                    <p className="text-xs text-muted-foreground capitalize">{p.status}</p>
+                    <p className={`font-bold ${p.status === "completed" ? "text-green-600" : "text-muted-foreground"}`}>{fmt(p.amount)}</p>
+                    <p className="text-xs text-muted-foreground">{STATUS_LABELS[p.status] ?? p.status}</p>
                     </div>
                   </div>
                 </div>

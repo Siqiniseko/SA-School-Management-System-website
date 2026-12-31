@@ -28,9 +28,10 @@ export default function AdminLearners() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
+  const learnerAccounts = users?.filter(u => u.role === "learner") ?? [];
   const parents = users?.filter(u => u.role === "parent") ?? [];
 
-  const blank = { admissionNumber: "", fullName: "", grade: "Gr 10", classId: "", parentId: "", dateOfBirth: "", gender: "" };
+  const blank = { admissionNumber: "", fullName: "", grade: "Gr 10", classId: "", parentId: "", dateOfBirth: "", gender: "", userId: "" };
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState({ ...blank });
@@ -41,7 +42,7 @@ export default function AdminLearners() {
   const openAdd = () => { setEditId(null); setForm({ ...blank }); setOpen(true); };
   const openEdit = (l: any) => {
     setEditId(l.id);
-    setForm({ admissionNumber: l.admissionNumber, fullName: l.fullName, grade: l.grade, classId: l.classId?.toString() ?? "", parentId: l.parentId?.toString() ?? "", dateOfBirth: l.dateOfBirth ?? "", gender: l.gender ?? "" });
+    setForm({ admissionNumber: l.admissionNumber, fullName: l.fullName, grade: l.grade, classId: l.classId?.toString() ?? "", parentId: l.parentId?.toString() ?? "", dateOfBirth: l.dateOfBirth ?? "", gender: l.gender ? l.gender[0].toUpperCase() + l.gender.slice(1).toLowerCase() : "", userId: l.userId?.toString() ?? "" });
     setOpen(true);
   };
 
@@ -51,7 +52,7 @@ export default function AdminLearners() {
     }
     setSaving(true);
     try {
-      const payload = { admissionNumber: form.admissionNumber, fullName: form.fullName, grade: form.grade, classId: form.classId ? parseInt(form.classId) : null, parentId: form.parentId ? parseInt(form.parentId) : null, dateOfBirth: form.dateOfBirth || null, gender: form.gender || null };
+      const payload = { admissionNumber: form.admissionNumber, fullName: form.fullName, grade: form.grade, classId: form.classId ? parseInt(form.classId) : null, parentId: form.parentId ? parseInt(form.parentId) : null, dateOfBirth: form.dateOfBirth || null, gender: form.gender || null, userId: form.userId ? parseInt(form.userId) : null };
       if (editId) {
         await updateLearner.mutateAsync({ id: editId, data: payload });
         toast({ title: "Learner updated" });
@@ -102,7 +103,7 @@ export default function AdminLearners() {
                   <TableCell className="font-medium">{l.fullName}</TableCell>
                   <TableCell>{l.grade}</TableCell>
                   <TableCell>{l.className || "—"}</TableCell>
-                  <TableCell>{l.gender || "—"}</TableCell>
+                  <TableCell className="capitalize">{l.gender || "—"}</TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm" onClick={() => openEdit(l)}><Pencil className="h-4 w-4" /></Button>
                     <Button variant="ghost" size="sm" onClick={() => handleDelete(l.id, l.fullName)}>
@@ -132,7 +133,7 @@ export default function AdminLearners() {
               </div>
               <div className="space-y-1">
                 <Label>Grade *</Label>
-                <Select value={form.grade} onValueChange={v => setForm(f => ({ ...f, grade: v }))}>
+                <Select value={form.grade} disabled={!!form.classId} onValueChange={v => setForm(f => ({ ...f, grade: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>{SA_GRADES.map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}</SelectContent>
                 </Select>
@@ -145,7 +146,7 @@ export default function AdminLearners() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Class</Label>
-                <Select value={form.classId || "none"} onValueChange={v => setForm(f => ({ ...f, classId: v === "none" ? "" : v }))}>
+                <Select value={form.classId || "none"} onValueChange={v => setForm(f => ({ ...f, classId: v === "none" ? "" : v, grade: classes?.find(c => c.id.toString() === v)?.grade ?? f.grade }))}>
                   <SelectTrigger><SelectValue placeholder="Select class" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
@@ -180,6 +181,19 @@ export default function AdminLearners() {
                 <Label>Date of Birth</Label>
                 <Input type="date" value={form.dateOfBirth} onChange={e => setForm(f => ({ ...f, dateOfBirth: e.target.value }))} />
               </div>
+            </div>
+            <div className="space-y-1">
+              <Label>Login Account</Label>
+              <Select value={form.userId || "none"} onValueChange={v => setForm(f => ({ ...f, userId: v === "none" ? "" : v }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No login</SelectItem>
+                  {learnerAccounts
+                    .filter(u => u.id.toString() === form.userId || !learners?.some(l => l.userId === u.id))
+                    .map(u => <SelectItem key={u.id} value={u.id.toString()}>{u.fullName} ({u.username})</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Create a user with the learner role first, then link it here so the learner can log in.</p>
             </div>
           </div>
           <DialogFooter>

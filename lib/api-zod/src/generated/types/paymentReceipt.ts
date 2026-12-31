@@ -5,6 +5,7 @@
  * South African School Management System API
  * OpenAPI spec version: 0.1.0
  */
+import type { PaymentReceiptStatus } from "./paymentReceiptStatus";
 
 export interface PaymentReceipt {
   paymentId: number;
@@ -14,6 +15,7 @@ export interface PaymentReceipt {
   description: string;
   amount: number;
   paymentMethod: string;
+  status: PaymentReceiptStatus;
   processedAt: string;
   schoolName: string;
 }

@@ -1,6 +1,7 @@
 import React from "react";
 import { useGetAccountantDashboard } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatRand } from "@/lib/money";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Banknote, TrendingUp, AlertCircle } from "lucide-react";
 
@@ -28,11 +29,11 @@ export default function AccountantDashboard() {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total Revenue</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Total Billed</CardTitle>
             <TrendingUp className="h-4 w-4 text-green-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">R {dashboard.totalRevenue.toLocaleString()}</div>
+            <div className="text-2xl font-bold">{formatRand(dashboard.totalRevenue)}</div>
           </CardContent>
         </Card>
         <Card>
@@ -41,7 +42,7 @@ export default function AccountantDashboard() {
             <Banknote className="h-4 w-4 text-destructive" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">R {dashboard.outstanding.toLocaleString()}</div>
+            <div className="text-2xl font-bold">{formatRand(dashboard.outstanding)}</div>
           </CardContent>
         </Card>
         <Card>
@@ -60,6 +61,40 @@ export default function AccountantDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{dashboard.overdueCount}</div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Recent Payments</CardTitle></CardHeader>
+          <CardContent className="divide-y">
+            {dashboard.recentPayments.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No payments yet</p>}
+            {dashboard.recentPayments.map((p) => (
+              <div key={p.id} className="flex items-center justify-between py-3">
+                <div>
+                  <p className="font-medium">{p.learnerName}</p>
+                  <p className="text-sm capitalize text-muted-foreground">{p.status}</p>
+                </div>
+                <p className="font-bold">{formatRand(p.amount)}</p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader><CardTitle>Collection by Term</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            {dashboard.feesByTerm.map((t) => (
+              <div key={t.term}>
+                <div className="mb-1 flex justify-between text-sm">
+                  <span className="font-medium">Term {t.term}</span>
+                  <span className="text-muted-foreground">{formatRand(t.collected)} of {formatRand(t.totalAmount)}</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div className="h-full bg-primary" style={{ width: `${t.totalAmount ? (t.collected / t.totalAmount) * 100 : 0}%` }} />
+                </div>
+              </div>
+            ))}
           </CardContent>
         </Card>
       </div>

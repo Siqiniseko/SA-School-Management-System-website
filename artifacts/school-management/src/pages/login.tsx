@@ -8,6 +8,9 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, GraduationCap, ShieldAlert, BookOpen, Users, Banknote, Loader2 } from "lucide-react";
 
+// Build with VITE_DEMO_MODE=0 to hide the one-click logins on a real school site
+const SHOW_DEMO = import.meta.env.VITE_DEMO_MODE !== "0";
+
 const DEMO_ACCOUNTS = [
   { role: "Admin", username: "admin", password: "admin123", icon: ShieldAlert },
   { role: "Teacher", username: "teacher1", password: "teacher123", icon: BookOpen },
@@ -36,7 +39,10 @@ export default function Login() {
     } catch (error: any) {
       toast({
         title: "Login failed",
-        description: error?.message || "Invalid credentials. Please try again.",
+        description:
+          error instanceof TypeError
+            ? "Could not reach the server. It may be waking up, so please try again in a minute."
+            : error?.message || "Invalid credentials. Please try again.",
         variant: "destructive",
       });
       setIsSubmitting(false);
@@ -81,6 +87,8 @@ export default function Login() {
                   id="username"
                   type="text"
                   placeholder="Enter your username"
+                  autoComplete="username"
+                  autoCapitalize="none"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
@@ -92,6 +100,7 @@ export default function Login() {
                   id="password"
                   type="password"
                   placeholder="••••••••"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
@@ -103,7 +112,7 @@ export default function Login() {
               </Button>
             </form>
           </CardContent>
-          <div className="px-6 py-4 bg-muted/50 border-t border-border">
+          {SHOW_DEMO && <div className="px-6 py-4 bg-muted/50 border-t border-border">
             <p className="text-sm font-medium text-muted-foreground mb-3 text-center">
               Quick Demo Access
             </p>
@@ -125,7 +134,7 @@ export default function Login() {
                 );
               })}
             </div>
-          </div>
+          </div>}
         </Card>
       </div>
     </div>

@@ -27,7 +27,9 @@ A full-stack school management system for South African schools. The app include
 - Parent fee, payment, attendance, and progress views
 - Accountant fee, payment, and reporting tools
 - Profile editing with profile photo uploads
+- Parents report payments; the accountant confirms them before they count
 - Payment receipt/slip printing
+- Every API route checks the login and the role
 - Swagger API documentation
 - Mobile-responsive dashboard navigation
 - Render-friendly SPA routing and mobile auth fallback
@@ -91,6 +93,12 @@ Typecheck everything:
 corepack pnpm run typecheck
 ```
 
+Test the API (add `TEST_DATABASE_URL` with an empty PostgreSQL database to test on that too):
+
+```bash
+corepack pnpm --filter @workspace/api-server run test
+```
+
 Build the API:
 
 ```bash
@@ -115,14 +123,18 @@ API service:
 | `PORT` | Port provided by Render or local development |
 | `NODE_ENV` | Use `production` on Render |
 | `DATABASE_URL` | PostgreSQL connection string |
-| `SESSION_SECRET` | Long random secret for sessions and auth tokens |
+| `SESSION_SECRET` | Long random secret for login tokens. Without it, everyone is logged out on each restart |
+| `CORS_ORIGINS` | Optional. Comma-separated sites that may call the API |
+| `DEMO_MODE` | Set to `0` before the first start to create only an admin account |
+| `ADMIN_PASSWORD` | Password for that admin account (at least 8 characters) |
 
 Frontend:
 
 | Variable | Description |
 | --- | --- |
-| `PORT` | Required by the Vite config |
-| `BASE_PATH` | Usually `/` |
+| `PORT` | Development port, default `5180` |
+| `BASE_PATH` | Default `/` |
+| `VITE_DEMO_MODE` | Set to `0` to hide the one-click demo logins |
 | `VITE_API_URL` | Deployed API URL, for example `https://sa-school-api.onrender.com` |
 
 ## Render Deployment
@@ -170,8 +182,10 @@ Do not use `corepack enable` in Render build commands. Render can fail with a re
 ## Production Notes
 
 - Use Render Postgres for production data. Do not use `DATABASE_URL=memory` in production.
-- The current upload feature stores files on the API server filesystem. For real production use, connect Cloudinary, Supabase Storage, S3, or another persistent file storage provider.
-- Payment pages currently support app-side payment recording and printable receipts. To accept real online payments, connect a provider such as Yoco, PayFast, Stripe, or Paystack and store the provider keys as Render environment variables.
+- **Before adding real learners**, use a new database with `DEMO_MODE=0`, `ADMIN_PASSWORD` and `SESSION_SECRET` on the API, and `VITE_DEMO_MODE=0` on the frontend. The demo passwords above are public, and that includes the admin.
+- Uploaded files (8MB each) are stored in PostgreSQL, so they survive restarts and deploys. For many files, move them to S3, Cloudinary or Supabase Storage.
+- The in-memory development database only accepts small files.
+- There is no online card payment. To add it, connect a provider such as Yoco, PayFast or Paystack.
 
 ## License
 

@@ -2,6 +2,7 @@ import React from "react";
 import { useGetParentDashboard, getGetParentDashboardQueryKey } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatRand } from "@/lib/money";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Users, Banknote, Bell, GraduationCap } from "lucide-react";
@@ -48,7 +49,7 @@ export default function ParentDashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-bold text-destructive">
-              R {dashboard.outstandingFees.toLocaleString("en-ZA", { minimumFractionDigits: 2 })}
+              {formatRand(dashboard.outstandingFees)}
             </div>
           </CardContent>
         </Card>
@@ -88,8 +89,8 @@ export default function ParentDashboard() {
               {dashboard.recentPayments.map((payment) => (
                 <div key={payment.id} className="flex items-center justify-between py-3">
                   <div>
-                    <p className="font-medium">R {payment.amount.toLocaleString("en-ZA", { minimumFractionDigits: 2 })}</p>
-                    <p className="text-sm text-muted-foreground capitalize">{payment.paymentMethod}</p>
+                    <p className="font-medium">{formatRand(payment.amount)}</p>
+                    <p className="text-sm text-muted-foreground capitalize">{payment.paymentMethod.replace("_", " ")}</p>
                   </div>
                   <Badge variant={payment.status === "completed" ? "default" : "secondary"}>
                     {payment.status}

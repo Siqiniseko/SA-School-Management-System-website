@@ -48,6 +48,7 @@ export interface User {
 
 export interface LoginResponse {
   user: User;
+  token: string;
   message: string;
 }
 
@@ -64,6 +65,7 @@ export const CreateUserBodyRole = {
 
 export interface CreateUserBody {
   username: string;
+  /** @minLength 8 */
   password: string;
   role: CreateUserBodyRole;
   fullName: string;
@@ -84,7 +86,10 @@ export interface UpdateUserBody {
   phone?: string | null;
   /** @nullable */
   profileImageUrl?: string | null;
-  /** @nullable */
+  /**
+   * @minLength 8
+   * @nullable
+   */
   password?: string | null;
 }
 
@@ -127,6 +132,10 @@ export interface CreateLearnerBody {
 }
 
 export interface UpdateLearnerBody {
+  /** @nullable */
+  userId?: number | null;
+  /** @nullable */
+  admissionNumber?: string | null;
   /** @nullable */
   fullName?: string | null;
   /** @nullable */
@@ -497,11 +506,28 @@ export interface ProcessPaymentBody {
   learnerId: number;
   amount: number;
   paymentMethod: ProcessPaymentBodyPaymentMethod;
-  /** @nullable */
-  cardNumber?: string | null;
-  /** @nullable */
-  cardName?: string | null;
 }
+
+export type UpdatePaymentStatusBodyStatus =
+  (typeof UpdatePaymentStatusBodyStatus)[keyof typeof UpdatePaymentStatusBodyStatus];
+
+export const UpdatePaymentStatusBodyStatus = {
+  completed: "completed",
+  failed: "failed",
+} as const;
+
+export interface UpdatePaymentStatusBody {
+  status: UpdatePaymentStatusBodyStatus;
+}
+
+export type PaymentReceiptStatus =
+  (typeof PaymentReceiptStatus)[keyof typeof PaymentReceiptStatus];
+
+export const PaymentReceiptStatus = {
+  pending: "pending",
+  completed: "completed",
+  failed: "failed",
+} as const;
 
 export interface PaymentReceipt {
   paymentId: number;
@@ -511,6 +537,7 @@ export interface PaymentReceipt {
   description: string;
   amount: number;
   paymentMethod: string;
+  status: PaymentReceiptStatus;
   processedAt: string;
   schoolName: string;
 }
@@ -647,6 +674,91 @@ export interface CreateMaterialBody {
   fileUrl?: string | null;
   /** @nullable */
   uploadedBy?: number | null;
+}
+
+export type UploadFileBodyFolder =
+  (typeof UploadFileBodyFolder)[keyof typeof UploadFileBodyFolder];
+
+export const UploadFileBodyFolder = {
+  profiles: "profiles",
+  records: "records",
+  materials: "materials",
+} as const;
+
+export interface UploadFileBody {
+  folder: UploadFileBodyFolder;
+  fileName: string;
+  contentType?: string;
+  /** Base64 data URL or base64 file content */
+  data: string;
+}
+
+export interface UploadFileResponse {
+  url: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+}
+
+export type VirtualClassStatus =
+  (typeof VirtualClassStatus)[keyof typeof VirtualClassStatus];
+
+export const VirtualClassStatus = {
+  scheduled: "scheduled",
+  live: "live",
+  completed: "completed",
+  cancelled: "cancelled",
+} as const;
+
+export interface VirtualClass {
+  id: number;
+  title: string;
+  /** @nullable */
+  description?: string | null;
+  teacherId: number;
+  /** @nullable */
+  teacherName?: string | null;
+  /** @nullable */
+  classId?: number | null;
+  /** @nullable */
+  className?: string | null;
+  /** @nullable */
+  subjectId?: number | null;
+  /** @nullable */
+  subjectName?: string | null;
+  meetingUrl: string;
+  scheduledAt: string;
+  durationMinutes: number;
+  status: VirtualClassStatus;
+  createdAt: string;
+}
+
+export interface CreateVirtualClassBody {
+  title: string;
+  /** @nullable */
+  description?: string | null;
+  teacherId: number;
+  /** @nullable */
+  classId?: number | null;
+  /** @nullable */
+  subjectId?: number | null;
+  meetingUrl: string;
+  scheduledAt: string;
+  durationMinutes?: number;
+}
+
+export type UpdateVirtualClassStatusBodyStatus =
+  (typeof UpdateVirtualClassStatusBodyStatus)[keyof typeof UpdateVirtualClassStatusBodyStatus];
+
+export const UpdateVirtualClassStatusBodyStatus = {
+  scheduled: "scheduled",
+  live: "live",
+  completed: "completed",
+  cancelled: "cancelled",
+} as const;
+
+export interface UpdateVirtualClassStatusBody {
+  status: UpdateVirtualClassStatusBodyStatus;
 }
 
 export interface GradeCount {
@@ -824,4 +936,11 @@ export type ListMaterialsParams = {
    * @nullable
    */
   type?: string | null;
+};
+
+export type ListVirtualClassesParams = {
+  /**
+   * @nullable
+   */
+  teacherId?: number | null;
 };

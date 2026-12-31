@@ -30,8 +30,10 @@ export const LoginResponse = zod.object({
     fullName: zod.string(),
     email: zod.string().nullish(),
     phone: zod.string().nullish(),
+    profileImageUrl: zod.string().nullish(),
     createdAt: zod.string(),
   }),
+  token: zod.string(),
   message: zod.string(),
 });
 
@@ -78,9 +80,11 @@ export const ListUsersResponse = zod.array(ListUsersResponseItem);
 /**
  * @summary Create a user
  */
+export const createUserBodyPasswordMin = 8;
+
 export const CreateUserBody = zod.object({
   username: zod.string(),
-  password: zod.string(),
+  password: zod.string().min(createUserBodyPasswordMin),
   role: zod.enum(["admin", "teacher", "learner", "parent", "accountant"]),
   fullName: zod.string(),
   email: zod.string().nullish(),
@@ -113,12 +117,14 @@ export const UpdateUserParams = zod.object({
   id: zod.coerce.number(),
 });
 
+export const updateUserBodyPasswordMin = 8;
+
 export const UpdateUserBody = zod.object({
   fullName: zod.string().nullish(),
   email: zod.string().nullish(),
   phone: zod.string().nullish(),
   profileImageUrl: zod.string().nullish(),
-  password: zod.string().nullish(),
+  password: zod.string().min(updateUserBodyPasswordMin).nullish(),
 });
 
 export const UpdateUserResponse = zod.object({
@@ -207,6 +213,8 @@ export const UpdateLearnerParams = zod.object({
 });
 
 export const UpdateLearnerBody = zod.object({
+  userId: zod.number().nullish(),
+  admissionNumber: zod.string().nullish(),
   fullName: zod.string().nullish(),
   grade: zod.string().nullish(),
   classId: zod.number().nullish(),
@@ -722,8 +730,36 @@ export const ProcessPaymentBody = zod.object({
     "cash",
     "direct_deposit",
   ]),
-  cardNumber: zod.string().nullish(),
-  cardName: zod.string().nullish(),
+});
+
+/**
+ * @summary Confirm or reject a pending payment (accountant or admin)
+ */
+export const UpdatePaymentStatusParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdatePaymentStatusBody = zod.object({
+  status: zod.enum(["completed", "failed"]),
+});
+
+export const UpdatePaymentStatusResponse = zod.object({
+  id: zod.number(),
+  feeId: zod.number(),
+  learnerId: zod.number(),
+  learnerName: zod.string().nullish(),
+  amount: zod.number(),
+  paymentMethod: zod.enum([
+    "eft",
+    "credit_card",
+    "debit_card",
+    "cash",
+    "direct_deposit",
+  ]),
+  referenceNumber: zod.string(),
+  status: zod.enum(["pending", "completed", "failed"]),
+  processedAt: zod.string().nullish(),
+  createdAt: zod.string(),
 });
 
 /**
@@ -741,6 +777,7 @@ export const GetPaymentReceiptResponse = zod.object({
   description: zod.string(),
   amount: zod.number(),
   paymentMethod: zod.string(),
+  status: zod.enum(["pending", "completed", "failed"]),
   processedAt: zod.string(),
   schoolName: zod.string(),
 });
@@ -881,6 +918,100 @@ export const CreateMaterialBody = zod.object({
  * @summary Delete material
  */
 export const DeleteMaterialParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary Upload a profile photo or record file
+ */
+export const UploadFileBody = zod.object({
+  folder: zod.enum(["profiles", "records", "materials"]),
+  fileName: zod.string(),
+  contentType: zod.string().optional(),
+  data: zod.string().describe("Base64 data URL or base64 file content"),
+});
+
+/**
+ * @summary Get an uploaded file
+ */
+export const GetUploadedFileParams = zod.object({
+  folder: zod.enum(["profiles", "records", "materials"]),
+  fileName: zod.coerce.string(),
+});
+
+/**
+ * @summary List virtual classes
+ */
+export const ListVirtualClassesQueryParams = zod.object({
+  teacherId: zod.coerce.number().nullish(),
+});
+
+export const ListVirtualClassesResponseItem = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  description: zod.string().nullish(),
+  teacherId: zod.number(),
+  teacherName: zod.string().nullish(),
+  classId: zod.number().nullish(),
+  className: zod.string().nullish(),
+  subjectId: zod.number().nullish(),
+  subjectName: zod.string().nullish(),
+  meetingUrl: zod.string(),
+  scheduledAt: zod.string(),
+  durationMinutes: zod.number(),
+  status: zod.enum(["scheduled", "live", "completed", "cancelled"]),
+  createdAt: zod.string(),
+});
+export const ListVirtualClassesResponse = zod.array(
+  ListVirtualClassesResponseItem,
+);
+
+/**
+ * @summary Schedule a virtual class
+ */
+export const CreateVirtualClassBody = zod.object({
+  title: zod.string(),
+  description: zod.string().nullish(),
+  teacherId: zod.number(),
+  classId: zod.number().nullish(),
+  subjectId: zod.number().nullish(),
+  meetingUrl: zod.string(),
+  scheduledAt: zod.string(),
+  durationMinutes: zod.number().optional(),
+});
+
+/**
+ * @summary Update virtual class status
+ */
+export const UpdateVirtualClassStatusParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateVirtualClassStatusBody = zod.object({
+  status: zod.enum(["scheduled", "live", "completed", "cancelled"]),
+});
+
+export const UpdateVirtualClassStatusResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  description: zod.string().nullish(),
+  teacherId: zod.number(),
+  teacherName: zod.string().nullish(),
+  classId: zod.number().nullish(),
+  className: zod.string().nullish(),
+  subjectId: zod.number().nullish(),
+  subjectName: zod.string().nullish(),
+  meetingUrl: zod.string(),
+  scheduledAt: zod.string(),
+  durationMinutes: zod.number(),
+  status: zod.enum(["scheduled", "live", "completed", "cancelled"]),
+  createdAt: zod.string(),
+});
+
+/**
+ * @summary Delete virtual class
+ */
+export const DeleteVirtualClassParams = zod.object({
   id: zod.coerce.number(),
 });
 

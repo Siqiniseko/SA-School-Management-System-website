@@ -1,13 +1,14 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
-import session from "express-session";
 import router from "./routes";
+import { errorHandler } from "./lib/http";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
 
 app.set("trust proxy", 1);
+app.disable("x-powered-by");
 
 app.use(
   pinoHttp({
@@ -28,28 +29,16 @@ app.use(
     },
   }),
 );
-app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+// Logins travel in the Authorization header, not in cookies, so another website cannot
+// act as the user. Set CORS_ORIGINS (comma separated) to also limit which sites may call the API.
+const origins = process.env.CORS_ORIGINS?.split(",").map((o) => o.trim()).filter(Boolean);
+app.use(cors({ origin: origins?.length ? origins : true, credentials: true }));
 
-const sessionSecret = process.env.SESSION_SECRET ?? "school-management-dev-secret";
-const isProduction = process.env.NODE_ENV === "production";
-
-app.use(
-  session({
-    secret: sessionSecret,
-    resave: false,
-    saveUninitialized: false,
-    proxy: true,
-    cookie: {
-      secure: isProduction,
-      httpOnly: true,
-      sameSite: isProduction ? "none" : "lax",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    },
-  })
-);
+// An 8MB file is about 11MB once encoded for upload
+app.use("/api/uploads", express.json({ limit: "12mb" }));
+app.use(express.json({ limit: "200kb" }));
 
 app.use("/api", router);
+app.use(errorHandler);
 
 export default app;

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, timetableTable, classesTable, subjectsTable, usersTable } from "@workspace/db";
+import { db, timetableTable, classesTable, subjectsTable, usersTable, type TimetableEntry } from "@workspace/db";
 import {
   ListTimetableEntriesQueryParams,
   CreateTimetableEntryBody,
@@ -8,112 +8,90 @@ import {
   UpdateTimetableEntryBody,
   DeleteTimetableEntryParams,
 } from "@workspace/api-zod";
+import { allow } from "../lib/auth";
+import { HttpError, parse } from "../lib/http";
 
 const router: IRouter = Router();
 
-async function formatEntry(entry: typeof timetableTable.$inferSelect) {
-  let className: string | null = null;
-  let subjectName: string | null = null;
-  let teacherName: string | null = null;
+export async function formatEntries(entries: TimetableEntry[]) {
+  const classes = new Map((await db.select().from(classesTable)).map((c) => [c.id, c.name]));
+  const subjects = new Map((await db.select().from(subjectsTable)).map((s) => [s.id, s.name]));
+  const teachers = new Map((await db.select().from(usersTable)).map((u) => [u.id, u.fullName]));
+  return entries
+    .sort((a, b) => a.startTime.localeCompare(b.startTime))
+    .map((e) => ({
+      ...e,
+      className: classes.get(e.classId) ?? null,
+      subjectName: subjects.get(e.subjectId) ?? null,
+      teacherName: (e.teacherId && teachers.get(e.teacherId)) || null,
+      createdAt: e.createdAt.toISOString(),
+    }));
+}
 
-  const [cls] = await db.select().from(classesTable).where(eq(classesTable.id, entry.classId));
-  if (cls) className = cls.name;
+type Slot = Pick<TimetableEntry, "classId" | "teacherId" | "dayOfWeek" | "startTime" | "endTime" | "room">;
 
-  const [subject] = await db.select().from(subjectsTable).where(eq(subjectsTable.id, entry.subjectId));
-  if (subject) subjectName = subject.name;
+/** Refuse bad times and double bookings of a class, teacher or room. */
+async function assertFree(slot: Slot, ignoreId?: number): Promise<void> {
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!time.test(slot.startTime) || !time.test(slot.endTime)) throw new HttpError(400, "Enter valid start and end times");
+  if (slot.endTime <= slot.startTime) throw new HttpError(400, "The lesson must end after it starts");
 
-  if (entry.teacherId) {
-    const [teacher] = await db.select().from(usersTable).where(eq(usersTable.id, entry.teacherId));
-    if (teacher) teacherName = teacher.fullName;
+  const sameDay = await db.select().from(timetableTable).where(eq(timetableTable.dayOfWeek, slot.dayOfWeek));
+  for (const other of sameDay) {
+    if (other.id === ignoreId || other.startTime >= slot.endTime || slot.startTime >= other.endTime) continue;
+    const clash =
+      other.classId === slot.classId
+        ? "This class"
+        : slot.teacherId && other.teacherId === slot.teacherId
+          ? "This teacher"
+          : slot.room && other.room?.toLowerCase() === slot.room.toLowerCase()
+            ? "This room"
+            : null;
+    if (clash) {
+      throw new HttpError(409, `${clash} already has a lesson on ${slot.dayOfWeek} from ${other.startTime} to ${other.endTime}`);
+    }
   }
-
-  return {
-    id: entry.id,
-    classId: entry.classId,
-    className,
-    subjectId: entry.subjectId,
-    subjectName,
-    teacherId: entry.teacherId,
-    teacherName,
-    dayOfWeek: entry.dayOfWeek,
-    startTime: entry.startTime,
-    endTime: entry.endTime,
-    room: entry.room,
-    createdAt: entry.createdAt.toISOString(),
-  };
 }
 
 router.get("/timetable", async (req, res): Promise<void> => {
-  const params = ListTimetableEntriesQueryParams.safeParse(req.query);
-  let entries = await db.select().from(timetableTable);
-
-  if (params.success) {
-    if (params.data.classId != null) entries = entries.filter((e) => e.classId === params.data.classId);
-    if (params.data.teacherId != null) entries = entries.filter((e) => e.teacherId === params.data.teacherId);
-  }
-
-  const formatted = await Promise.all(entries.map(formatEntry));
-  res.json(formatted);
+  const { classId, teacherId } = parse(ListTimetableEntriesQueryParams, req.query);
+  const entries = (await db.select().from(timetableTable)).filter(
+    (e) => (classId == null || e.classId === classId) && (teacherId == null || e.teacherId === teacherId),
+  );
+  res.json(await formatEntries(entries));
 });
 
-router.post("/timetable", async (req, res): Promise<void> => {
-  const parsed = CreateTimetableEntryBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-
-  const [entry] = await db.insert(timetableTable).values({
-    classId: parsed.data.classId,
-    subjectId: parsed.data.subjectId,
-    teacherId: parsed.data.teacherId ?? null,
-    dayOfWeek: parsed.data.dayOfWeek,
-    startTime: parsed.data.startTime,
-    endTime: parsed.data.endTime,
-    room: parsed.data.room ?? null,
-  }).returning();
-
-  res.status(201).json(await formatEntry(entry));
+router.post("/timetable", allow("admin"), async (req, res): Promise<void> => {
+  const data = parse(CreateTimetableEntryBody, req.body);
+  const values = { ...data, teacherId: data.teacherId ?? null, room: data.room?.trim() || null };
+  await assertFree(values);
+  const [entry] = await db.insert(timetableTable).values(values).returning();
+  res.status(201).json((await formatEntries([entry]))[0]);
 });
 
-router.patch("/timetable/:id", async (req, res): Promise<void> => {
-  const params = UpdateTimetableEntryParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
+router.patch("/timetable/:id", allow("admin"), async (req, res): Promise<void> => {
+  const { id } = parse(UpdateTimetableEntryParams, req.params);
+  const data = parse(UpdateTimetableEntryBody, req.body);
+  const [existing] = await db.select().from(timetableTable).where(eq(timetableTable.id, id));
+  if (!existing) throw new HttpError(404, "Timetable entry not found");
 
-  const parsed = UpdateTimetableEntryBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-
-  const updates: Record<string, unknown> = {};
-  if (parsed.data.subjectId != null) updates.subjectId = parsed.data.subjectId;
-  if (parsed.data.teacherId !== undefined) updates.teacherId = parsed.data.teacherId;
-  if (parsed.data.dayOfWeek != null) updates.dayOfWeek = parsed.data.dayOfWeek;
-  if (parsed.data.startTime != null) updates.startTime = parsed.data.startTime;
-  if (parsed.data.endTime != null) updates.endTime = parsed.data.endTime;
-  if (parsed.data.room !== undefined) updates.room = parsed.data.room;
-
-  const [entry] = await db.update(timetableTable).set(updates).where(eq(timetableTable.id, params.data.id)).returning();
-  if (!entry) {
-    res.status(404).json({ error: "Timetable entry not found" });
-    return;
-  }
-
-  res.json(await formatEntry(entry));
+  const values = {
+    classId: existing.classId,
+    subjectId: data.subjectId ?? existing.subjectId,
+    teacherId: data.teacherId !== undefined ? data.teacherId : existing.teacherId,
+    dayOfWeek: data.dayOfWeek ?? existing.dayOfWeek,
+    startTime: data.startTime ?? existing.startTime,
+    endTime: data.endTime ?? existing.endTime,
+    room: data.room !== undefined ? data.room?.trim() || null : existing.room,
+  };
+  await assertFree(values, id);
+  const [entry] = await db.update(timetableTable).set(values).where(eq(timetableTable.id, id)).returning();
+  res.json((await formatEntries([entry]))[0]);
 });
 
-router.delete("/timetable/:id", async (req, res): Promise<void> => {
-  const params = DeleteTimetableEntryParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-
-  await db.delete(timetableTable).where(eq(timetableTable.id, params.data.id));
+router.delete("/timetable/:id", allow("admin"), async (req, res): Promise<void> => {
+  const { id } = parse(DeleteTimetableEntryParams, req.params);
+  await db.delete(timetableTable).where(eq(timetableTable.id, id));
   res.sendStatus(204);
 });
 

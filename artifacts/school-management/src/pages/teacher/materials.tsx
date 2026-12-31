@@ -4,7 +4,8 @@ import {
   useListSubjects, useListClasses, getListMaterialsQueryKey,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
-import { apiUrl } from "@/lib/api-url";
+import { FileLink } from "@/components/file-link";
+import { DOCUMENT_TYPES, MAX_UPLOAD_BYTES, uploadFile } from "@/lib/uploads";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,14 +46,18 @@ export default function TeacherMaterials() {
   const blank = { title: "", description: "", type: "notes", subjectId: "", classId: "", grade: "", fileUrl: "" };
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ ...blank });
+  const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListMaterialsQueryKey() });
 
   const handleSave = async () => {
     if (!form.title || !form.type) { toast({ title: "Title and type are required", variant: "destructive" }); return; }
+    if (!file && !form.fileUrl) { toast({ title: "Choose a file or paste a link", variant: "destructive" }); return; }
+    if (file && file.size > MAX_UPLOAD_BYTES) { toast({ title: "Files must be 8MB or smaller", variant: "destructive" }); return; }
     setSaving(true);
     try {
+      const fileUrl = file ? (await uploadFile(file, "materials")).url : form.fileUrl;
       await createMaterial.mutateAsync({
         data: {
           title: form.title,
@@ -61,12 +66,12 @@ export default function TeacherMaterials() {
           subjectId: form.subjectId ? parseInt(form.subjectId) : null,
           classId: form.classId ? parseInt(form.classId) : null,
           grade: form.grade || null,
-          fileUrl: form.fileUrl || null,
+          fileUrl,
           uploadedBy: user?.id ?? null,
         },
       });
       toast({ title: "Material uploaded" });
-      refresh(); setOpen(false); setForm({ ...blank });
+      refresh(); setOpen(false); setForm({ ...blank }); setFile(null);
     } catch (e: any) {
       toast({ title: "Error", description: e.message, variant: "destructive" });
     } finally { setSaving(false); }
@@ -116,9 +121,9 @@ export default function TeacherMaterials() {
                     {m.subjectName && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">{m.subjectName}</span>}
                   </div>
                   {m.fileUrl && (
-                    <a href={apiUrl(m.fileUrl)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                    <FileLink url={m.fileUrl} className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline">
                       <Link className="h-3 w-3" /> View resource
-                    </a>
+                    </FileLink>
                   )}
                 </CardContent>
               </Card>
@@ -153,7 +158,7 @@ export default function TeacherMaterials() {
                   <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
-                    {mySubjects.map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>)}
+                    {mySubjects.map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.name} ({s.grade})</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -171,8 +176,12 @@ export default function TeacherMaterials() {
               </div>
             </div>
             <div className="space-y-1">
-              <Label>Resource URL (optional)</Label>
-              <Input value={form.fileUrl} onChange={e => setForm(f => ({ ...f, fileUrl: e.target.value }))} placeholder="https://..." type="url" />
+              <Label htmlFor="material-file">File (up to 8MB)</Label>
+              <Input id="material-file" type="file" accept={DOCUMENT_TYPES} onChange={e => setFile(e.target.files?.[0] ?? null)} />
+            </div>
+            <div className="space-y-1">
+              <Label>Or a link</Label>
+              <Input value={form.fileUrl} disabled={!!file} onChange={e => setForm(f => ({ ...f, fileUrl: e.target.value }))} placeholder="https://..." type="url" />
             </div>
           </div>
           <DialogFooter>

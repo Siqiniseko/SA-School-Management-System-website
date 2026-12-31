@@ -35,6 +35,9 @@ export default function AdminTimetable() {
   const [form, setForm] = useState({ ...blank });
   const [saving, setSaving] = useState(false);
 
+  const classGrade = classes?.find(c => c.id.toString() === form.classId)?.grade;
+  const classSubjects = (subjects ?? []).filter(s => !classGrade || s.grade === classGrade);
+
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListTimetableEntriesQueryKey() });
 
   const handleSave = async () => {
@@ -132,7 +135,7 @@ export default function AdminTimetable() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Class *</Label>
-                <Select value={form.classId || "none"} onValueChange={v => setForm(f => ({ ...f, classId: v === "none" ? "" : v }))}>
+                <Select value={form.classId || "none"} onValueChange={v => setForm(f => ({ ...f, classId: v === "none" ? "" : v, subjectId: "", teacherId: "" }))}>
                   <SelectTrigger><SelectValue placeholder="Select class" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Select...</SelectItem>
@@ -142,11 +145,11 @@ export default function AdminTimetable() {
               </div>
               <div className="space-y-1">
                 <Label>Subject *</Label>
-                <Select value={form.subjectId || "none"} onValueChange={v => setForm(f => ({ ...f, subjectId: v === "none" ? "" : v }))}>
+                <Select value={form.subjectId || "none"} onValueChange={v => setForm(f => ({ ...f, subjectId: v === "none" ? "" : v, teacherId: subjects?.find(s => s.id.toString() === v)?.teacherId?.toString() ?? f.teacherId }))}>
                   <SelectTrigger><SelectValue placeholder="Select subject" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Select...</SelectItem>
-                    {(subjects ?? []).map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>)}
+                    {classSubjects.map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.name} ({s.grade})</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

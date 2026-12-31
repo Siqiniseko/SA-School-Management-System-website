@@ -18,10 +18,10 @@ import { Plus, Pencil, Trash2 } from "lucide-react";
 const STATUS_COLORS: Record<string, string> = {
   paid: "bg-green-100 text-green-700",
   partial: "bg-yellow-100 text-yellow-700",
-  unpaid: "bg-red-100 text-red-700",
+  outstanding: "bg-orange-100 text-orange-700",
   overdue: "bg-red-200 text-red-800",
 };
-function fmt(n: number) { return `R ${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
+function fmt(n: number) { return `R\u00a0${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
 
 const blank = { learnerId: "", description: "", totalAmount: "", dueDate: "", term: "1", year: new Date().getFullYear().toString() };
 
@@ -50,8 +50,8 @@ export default function AccountantFees() {
 
   const handleSave = async () => {
     const total = Math.round(parseFloat(form.totalAmount) * 100);
-    if (!form.learnerId || !form.description || isNaN(total) || !form.dueDate) {
-      toast({ title: "All fields are required", variant: "destructive" }); return;
+    if (!form.learnerId || !form.description || isNaN(total) || total <= 0 || !form.dueDate) {
+      toast({ title: "Fill in every field, with an amount above zero", variant: "destructive" }); return;
     }
     setSaving(true);
     try {
@@ -182,7 +182,7 @@ export default function AccountantFees() {
               </div>
               <div className="space-y-1">
                 <Label>Year</Label>
-                <Input type="number" value={form.year} onChange={e => setForm(f => ({ ...f, year: e.target.value }))} min="2020" max="2030" />
+                <Input type="number" value={form.year} onChange={e => setForm(f => ({ ...f, year: e.target.value }))} min="2020" max="2100" />
               </div>
             </div>
           </div>

@@ -15,6 +15,9 @@ export interface UpdateUserBody {
   phone?: string | null;
   /** @nullable */
   profileImageUrl?: string | null;
-  /** @nullable */
+  /**
+   * @minLength 8
+   * @nullable
+   */
   password?: string | null;
 }

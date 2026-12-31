@@ -12,8 +12,4 @@ export interface ProcessPaymentBody {
   learnerId: number;
   amount: number;
   paymentMethod: ProcessPaymentBodyPaymentMethod;
-  /** @nullable */
-  cardNumber?: string | null;
-  /** @nullable */
-  cardName?: string | null;
 }

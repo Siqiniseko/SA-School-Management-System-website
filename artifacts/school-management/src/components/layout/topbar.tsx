@@ -11,8 +11,8 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
 
   if (!user) return null;
 
-  const handleLogout = async () => {
-    await logout();
+  const handleLogout = () => {
+    logout();
     navigate("/login");
   };
 
@@ -44,7 +44,7 @@ export function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
           </div>
           <span className="hidden max-w-[9rem] truncate font-medium sm:inline lg:max-w-[14rem]">{user.fullName}</span>
         </Link>
-        <Button variant="ghost" size="sm" onClick={handleLogout}>
+        <Button variant="ghost" size="sm" onClick={handleLogout} aria-label="Log out">
           <LogOut className="w-4 h-4 sm:mr-2" />
           <span className="hidden sm:inline">Log out</span>
         </Button>

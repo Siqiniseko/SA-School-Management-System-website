@@ -8,6 +8,10 @@
 
 export interface UpdateLearnerBody {
   /** @nullable */
+  userId?: number | null;
+  /** @nullable */
+  admissionNumber?: string | null;
+  /** @nullable */
   fullName?: string | null;
   /** @nullable */
   grade?: string | null;

@@ -5,6 +5,7 @@ import {
   getPaymentReceipt,
   useListFees,
   useListLearners,
+  useListPayments,
   useProcessPayment,
   type ProcessPaymentBodyPaymentMethod,
 } from "@workspace/api-client-react";
@@ -24,11 +25,11 @@ import { CreditCard, CheckCircle, AlertCircle, Printer } from "lucide-react";
 const STATUS_COLORS: Record<string, string> = {
   paid: "bg-green-100 text-green-700",
   partial: "bg-yellow-100 text-yellow-700",
-  unpaid: "bg-red-100 text-red-700",
+  outstanding: "bg-orange-100 text-orange-700",
   overdue: "bg-red-200 text-red-800",
 };
 
-function fmt(n: number) { return `R ${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
+function fmt(n: number) { return `R\u00a0${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
 
 export default function ParentFees() {
   const { user } = useAuth();
@@ -45,12 +46,12 @@ export default function ParentFees() {
 
   const [open, setOpen] = useState(false);
   const [selectedFee, setSelectedFee] = useState<(typeof myFees)[0] | null>(null);
-  const [form, setForm] = useState({ amount: "", paymentMethod: "cash", cardNumber: "", cardName: "" });
+  const [form, setForm] = useState({ amount: "", paymentMethod: "eft" });
   const [saving, setSaving] = useState(false);
 
   const openPay = (fee: (typeof myFees)[0]) => {
     setSelectedFee(fee);
-    setForm({ amount: (fee.outstandingBalance / 100).toFixed(2), paymentMethod: "cash", cardNumber: "", cardName: "" });
+    setForm({ amount: ((fee.outstandingBalance - pendingFor(fee.id)) / 100).toFixed(2), paymentMethod: "eft" });
     setOpen(true);
   };
 
@@ -72,16 +73,14 @@ export default function ParentFees() {
           learnerId: selectedFee.learnerId,
           amount: Math.round(amount * 100),
           paymentMethod: form.paymentMethod as ProcessPaymentBodyPaymentMethod,
-          cardNumber: form.cardNumber || null,
-          cardName: form.cardName || null,
         },
       });
       const receipt = await getPaymentReceipt(payment.id);
       const didPrint = printPaymentSlip(receipt, printWindow);
 
       toast({
-        title: "Payment processed successfully",
-        description: didPrint ? "Payment slip opened for printing." : "Payment recorded, but the slip window was blocked.",
+        title: "Payment sent to the school",
+        description: didPrint ? "Payment slip opened for printing." : "Payment sent, but the slip window was blocked.",
       });
       queryClient.invalidateQueries({ queryKey: getListFeesQueryKey() });
       queryClient.invalidateQueries({ queryKey: getListPaymentsQueryKey() });
@@ -91,6 +90,10 @@ export default function ParentFees() {
       toast({ title: "Payment failed", description: e.message, variant: "destructive" });
     } finally { setSaving(false); }
   };
+
+  const { data: payments } = useListPayments();
+  const pendingFor = (feeId: number) =>
+    (payments ?? []).filter(p => p.feeId === feeId && p.status === "pending").reduce((sum, p) => sum + p.amount, 0);
 
   const unpaidTotal = myFees.reduce((s, f) => s + f.outstandingBalance, 0);
 
@@ -142,9 +145,16 @@ export default function ParentFees() {
                       <div className="h-2 w-full bg-muted rounded-full overflow-hidden mb-3">
                         <div className="h-full bg-primary" style={{ width: `${Math.min((fee.amountPaid / fee.totalAmount) * 100, 100)}%` }} />
                       </div>
-                      <Button className="w-full" onClick={() => openPay(fee)}>
-                        <CreditCard className="mr-2 h-4 w-4" /> Pay {fmt(remaining / 100)}
-                      </Button>
+                      {pendingFor(fee.id) > 0 && (
+                        <p className="mb-3 rounded-md bg-yellow-50 p-2 text-sm text-yellow-800">
+                          {fmt(pendingFor(fee.id) / 100)} is waiting for the school to confirm.
+                        </p>
+                      )}
+                      {remaining > pendingFor(fee.id) && (
+                        <Button className="w-full" onClick={() => openPay(fee)}>
+                          <CreditCard className="mr-2 h-4 w-4" /> Pay {fmt((remaining - pendingFor(fee.id)) / 100)}
+                        </Button>
+                      )}
                     </div>
                   )}
                   {remaining === 0 && (
@@ -161,7 +171,7 @@ export default function ParentFees() {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Make Payment</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Report a Payment</DialogTitle></DialogHeader>
           {selectedFee && (
             <div className="space-y-4 py-2">
               <div className="bg-muted rounded-lg p-3 text-sm">
@@ -177,32 +187,22 @@ export default function ParentFees() {
                 <Select value={form.paymentMethod} onValueChange={v => setForm(f => ({ ...f, paymentMethod: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cash">Cash</SelectItem>
                     <SelectItem value="eft">EFT / Bank Transfer</SelectItem>
-                    <SelectItem value="credit_card">Credit Card</SelectItem>
-                    <SelectItem value="debit_card">Debit Card</SelectItem>
                     <SelectItem value="direct_deposit">Direct Deposit</SelectItem>
+                    <SelectItem value="cash">Cash at the school office</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              {form.paymentMethod === "credit_card" && (
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <Label>Card Number</Label>
-                    <Input value={form.cardNumber} onChange={e => setForm(f => ({ ...f, cardNumber: e.target.value }))} placeholder="**** **** **** ****" maxLength={16} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label>Name on Card</Label>
-                    <Input value={form.cardName} onChange={e => setForm(f => ({ ...f, cardName: e.target.value }))} placeholder="J DLAMINI" />
-                  </div>
-                </div>
-              )}
+              <p className="text-sm text-muted-foreground">
+                This tells the school you have paid. It counts towards your balance once the accountant confirms the money
+                arrived. Use the learner&apos;s admission number as your bank reference.
+              </p>
             </div>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button onClick={handlePay} disabled={saving}>
-              {saving ? "Processing..." : <><Printer className="mr-2 h-4 w-4" /> Pay and Print Slip</>}
+              {saving ? "Processing..." : <><Printer className="mr-2 h-4 w-4" /> Send and Print Slip</>}
             </Button>
           </DialogFooter>
         </DialogContent>

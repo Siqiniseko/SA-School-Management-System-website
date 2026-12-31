@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { useGetTeacherDashboard, getGetTeacherDashboardQueryKey } from "@workspace/api-client-react";
+import { customFetch, useGetTeacherDashboard, getGetTeacherDashboardQueryKey } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
-import { apiUrl } from "@/lib/api-url";
+import { FileLink } from "@/components/file-link";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,14 +32,6 @@ type TeacherRecord = {
   createdAt: string;
 };
 
-async function api<T>(url: string): Promise<T> {
-  const response = await fetch(apiUrl(url), { credentials: "include" });
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-  return response.json();
-}
-
 function fmtDateTime(value: string) {
   return new Date(value).toLocaleString("en-ZA", {
     dateStyle: "medium",
@@ -69,8 +61,8 @@ export default function TeacherDashboard() {
       setActivityLoading(true);
       try {
         const [classesData, materialsData] = await Promise.all([
-          api<VirtualClass[]>(`/api/virtual-classes?teacherId=${user.id}`),
-          api<TeacherRecord[]>("/api/materials?type=record"),
+          customFetch<VirtualClass[]>(`/api/virtual-classes?teacherId=${user.id}`),
+          customFetch<TeacherRecord[]>("/api/materials?type=record"),
         ]);
 
         if (cancelled) return;
@@ -242,9 +234,9 @@ export default function TeacherDashboard() {
                     </div>
                     {record.fileUrl && (
                       <Button asChild variant="ghost" size="sm">
-                        <a href={apiUrl(record.fileUrl)} target="_blank" rel="noopener noreferrer">
+                        <FileLink url={record.fileUrl}>
                           <ExternalLink className="h-4 w-4" />
-                        </a>
+                        </FileLink>
                       </Button>
                     )}
                   </div>

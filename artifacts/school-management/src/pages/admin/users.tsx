@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent } from "@/components/ui/card";
+import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Pencil } from "lucide-react";
@@ -29,6 +30,7 @@ const ROLE_COLORS: Record<string, string> = {
 const blank = { username: "", password: "", role: "learner", fullName: "", email: "", phone: "" };
 
 export default function AdminUsers() {
+  const { user: me } = useAuth();
   const { data: users, isLoading } = useListUsers();
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
@@ -53,6 +55,9 @@ export default function AdminUsers() {
   const handleSave = async () => {
     if (!form.fullName || !form.username || (!editUser && !form.password)) {
       toast({ title: "Please fill in all required fields", variant: "destructive" }); return;
+    }
+    if (form.password && form.password.length < 8) {
+      toast({ title: "The password needs at least 8 characters", variant: "destructive" }); return;
     }
     setSaving(true);
     try {
@@ -113,7 +118,7 @@ export default function AdminUsers() {
                   <TableCell>{user.phone || "—"}</TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm" onClick={() => openEdit(user)}><Pencil className="h-4 w-4" /></Button>
-                    <Button variant="ghost" size="sm" onClick={() => handleDelete(user.id, user.username)} disabled={user.username === "admin"}>
+                    <Button variant="ghost" size="sm" onClick={() => handleDelete(user.id, user.username)} disabled={user.id === me?.id}>
                       <Trash2 className="h-4 w-4 text-destructive" />
                     </Button>
                   </TableCell>
