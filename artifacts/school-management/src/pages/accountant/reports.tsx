@@ -6,10 +6,9 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TrendingUp, TrendingDown, DollarSign, Users } from "lucide-react";
 
-function fmt(n: number) { return `R ${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
+function fmt(n: number) { return `R\u00a0${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
 
 const TERMS = [1, 2, 3, 4];
-const YEARS = [2024, 2025, 2026];
 
 export default function AccountantReports() {
   const [term, setTerm] = useState<string>("all");
@@ -18,6 +17,9 @@ export default function AccountantReports() {
   const { data: feeSummary, isLoading: summaryLoading } = useGetFeeSummary();
   const { data: fees, isLoading: feesLoading } = useListFees();
   const { data: payments, isLoading: paymentsLoading } = useListPayments();
+
+  // Every year that has fees, plus this one
+  const years = [...new Set([new Date().getFullYear(), ...(fees ?? []).map(f => f.year)])].sort((a, b) => b - a);
 
   const isLoading = summaryLoading || feesLoading || paymentsLoading;
 
@@ -43,7 +45,7 @@ export default function AccountantReports() {
           <Label>Year</Label>
           <Select value={year} onValueChange={setYear}>
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-            <SelectContent>{YEARS.map(y => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}</SelectContent>
+            <SelectContent>{years.map(y => <SelectItem key={y} value={y.toString()}>{y}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div className="space-y-1">
@@ -116,7 +118,7 @@ export default function AccountantReports() {
                   <div className="space-y-3">
                     {Object.entries(statusBreakdown).map(([status, count]) => {
                       const pct = Math.round((count / filteredFees.length) * 100);
-                      const colors: Record<string, string> = { paid: "bg-green-500", partial: "bg-yellow-500", unpaid: "bg-red-400", overdue: "bg-red-700" };
+                      const colors: Record<string, string> = { paid: "bg-green-500", partial: "bg-yellow-500", outstanding: "bg-orange-400", overdue: "bg-red-700" };
                       return (
                         <div key={status}>
                           <div className="flex justify-between text-sm mb-1">
@@ -152,7 +154,7 @@ export default function AccountantReports() {
                   </div>
                   <div className="flex justify-between py-3">
                     <span className="text-muted-foreground">Unpaid</span>
-                    <span className="font-medium text-destructive">{statusBreakdown["unpaid"] ?? 0}</span>
+                    <span className="font-medium text-destructive">{statusBreakdown["outstanding"] ?? 0}</span>
                   </div>
                   <div className="flex justify-between py-3">
                     <span className="text-muted-foreground">Overdue</span>

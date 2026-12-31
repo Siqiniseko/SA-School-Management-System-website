@@ -8,6 +8,12 @@ const METHOD_LABELS: Record<string, string> = {
   direct_deposit: "Direct Deposit",
 };
 
+const STATUS_LABELS = {
+  completed: "Received",
+  pending: "Waiting for the school to confirm",
+  failed: "Not received",
+};
+
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -18,7 +24,7 @@ function escapeHtml(value: unknown): string {
 }
 
 function formatMoney(cents: number): string {
-  return `R ${(cents / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
+  return `R\u00a0${(cents / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 }
 
 function formatDate(value: string): string {
@@ -36,7 +42,8 @@ function slipHtml(receipt: PaymentReceipt): string {
     ["Admission No.", receipt.admissionNumber],
     ["Description", receipt.description],
     ["Payment Method", METHOD_LABELS[receipt.paymentMethod] ?? receipt.paymentMethod],
-    ["Processed", formatDate(receipt.processedAt)],
+    ["Date", formatDate(receipt.processedAt)],
+    ["Status", STATUS_LABELS[receipt.status]],
   ];
 
   return `<!doctype html>
@@ -130,7 +137,7 @@ function slipHtml(receipt: PaymentReceipt): string {
         <p class="subtitle">Official payment slip</p>
       </section>
       <section class="amount">
-        <div class="amount-label">Amount Paid</div>
+        <div class="amount-label">Amount</div>
         <div class="amount-value">${escapeHtml(formatMoney(receipt.amount))}</div>
       </section>
       ${rows

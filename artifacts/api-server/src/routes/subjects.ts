@@ -7,6 +7,8 @@ import {
   UpdateSubjectBody,
   DeleteSubjectParams,
 } from "@workspace/api-zod";
+import { allow } from "../lib/auth";
+import { HttpError, parse, requireText } from "../lib/http";
 
 const router: IRouter = Router();
 
@@ -29,64 +31,47 @@ async function formatSubject(sub: typeof subjectsTable.$inferSelect) {
 }
 
 router.get("/subjects", async (_req, res): Promise<void> => {
-  const subjects = await db.select().from(subjectsTable);
+  const subjects = await db.select().from(subjectsTable).orderBy(subjectsTable.id);
   const formatted = await Promise.all(subjects.map(formatSubject));
   res.json(formatted);
 });
 
-router.post("/subjects", async (req, res): Promise<void> => {
-  const parsed = CreateSubjectBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
+router.post("/subjects", allow("admin"), async (req, res): Promise<void> => {
+  const parsed = parse(CreateSubjectBody, req.body);
 
   const [sub] = await db.insert(subjectsTable).values({
-    name: parsed.data.name,
-    code: parsed.data.code,
-    grade: parsed.data.grade,
-    teacherId: parsed.data.teacherId ?? null,
+    name: requireText(parsed.name, "Name"),
+    code: requireText(parsed.code, "Code"),
+    grade: requireText(parsed.grade, "Grade"),
+    teacherId: parsed.teacherId ?? null,
   }).returning();
 
   res.status(201).json(await formatSubject(sub));
 });
 
-router.patch("/subjects/:id", async (req, res): Promise<void> => {
-  const params = UpdateSubjectParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
+router.patch("/subjects/:id", allow("admin"), async (req, res): Promise<void> => {
+  const params = parse(UpdateSubjectParams, req.params);
 
-  const parsed = UpdateSubjectBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
+  const parsed = parse(UpdateSubjectBody, req.body);
 
   const updates: Record<string, unknown> = {};
-  if (parsed.data.name != null) updates.name = parsed.data.name;
-  if (parsed.data.code != null) updates.code = parsed.data.code;
-  if (parsed.data.grade != null) updates.grade = parsed.data.grade;
-  if (parsed.data.teacherId !== undefined) updates.teacherId = parsed.data.teacherId;
+  if (parsed.name != null) updates.name = requireText(parsed.name, "Name");
+  if (parsed.code != null) updates.code = requireText(parsed.code, "Code");
+  if (parsed.grade != null) updates.grade = requireText(parsed.grade, "Grade");
+  if (parsed.teacherId !== undefined) updates.teacherId = parsed.teacherId;
 
-  const [sub] = await db.update(subjectsTable).set(updates).where(eq(subjectsTable.id, params.data.id)).returning();
+  const [sub] = await db.update(subjectsTable).set(updates).where(eq(subjectsTable.id, params.id)).returning();
   if (!sub) {
-    res.status(404).json({ error: "Subject not found" });
-    return;
+    throw new HttpError(404, "Subject not found");
   }
 
   res.json(await formatSubject(sub));
 });
 
-router.delete("/subjects/:id", async (req, res): Promise<void> => {
-  const params = DeleteSubjectParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
+router.delete("/subjects/:id", allow("admin"), async (req, res): Promise<void> => {
+  const params = parse(DeleteSubjectParams, req.params);
 
-  await db.delete(subjectsTable).where(eq(subjectsTable.id, params.data.id));
+  await db.delete(subjectsTable).where(eq(subjectsTable.id, params.id));
   res.sendStatus(204);
 });
 

@@ -1,5 +1,5 @@
 import React from "react";
-import { useGetLearnerProgress, getGetLearnerProgressQueryKey } from "@workspace/api-client-react";
+import { useGetLearnerProgress, getGetLearnerProgressQueryKey, useListLearners } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,13 +26,17 @@ function pctBg(pct: number) {
 
 export default function LearnerProgress() {
   const { user } = useAuth();
-  const uid = user?.id ?? 0;
-  const { data: progress, isLoading } = useGetLearnerProgress(uid, {
-    query: { queryKey: getGetLearnerProgressQueryKey(uid), enabled: !!user?.id },
+  // Marks belong to the learner record, which has a different number from the login account
+  const { data: learners, isLoading: learnersLoading } = useListLearners();
+  const learnerId = learners?.find(l => l.userId === user?.id)?.id ?? 0;
+  const { data: progress, isLoading } = useGetLearnerProgress(learnerId, {
+    query: { queryKey: getGetLearnerProgressQueryKey(learnerId), enabled: !!learnerId },
   });
 
-  if (isLoading) return <div className="space-y-4">{[1,2,3].map(i => <Skeleton key={i} className="h-32 rounded-xl" />)}</div>;
-  if (!progress) return null;
+  if (isLoading || learnersLoading) return <div className="space-y-4">{[1,2,3].map(i => <Skeleton key={i} className="h-32 rounded-xl" />)}</div>;
+  if (!progress) {
+    return <Card><CardContent className="py-12 text-center text-muted-foreground">Your login is not linked to a learner record yet. Please contact the school office.</CardContent></Card>;
+  }
 
   return (
     <div className="space-y-6">

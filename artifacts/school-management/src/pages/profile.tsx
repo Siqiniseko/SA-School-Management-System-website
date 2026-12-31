@@ -4,7 +4,7 @@ import {
   getGetUserQueryKey,
   useUpdateUser,
 } from "@workspace/api-client-react";
-import { useAuth } from "@/lib/auth";
+import { setStoredAuthToken, useAuth } from "@/lib/auth";
 import { apiUrl } from "@/lib/api-url";
 import { uploadFile } from "@/lib/uploads";
 import { Button } from "@/components/ui/button";
@@ -103,6 +103,11 @@ export default function ProfilePage() {
       return;
     }
 
+    if (form.password && form.password.length < 8) {
+      toast({ title: "The new password needs at least 8 characters", variant: "destructive" });
+      return;
+    }
+
     setSaving(true);
     try {
       let profileImageUrl = form.profileImageUrl.trim() || null;
@@ -111,16 +116,20 @@ export default function ProfilePage() {
         profileImageUrl = uploaded.url;
       }
 
-      await updateUser.mutateAsync({
+      const saved = await updateUser.mutateAsync({
         id: user.id,
         data: {
           fullName: form.fullName.trim(),
           email: form.email.trim() || null,
           phone: form.phone.trim() || null,
           profileImageUrl,
-          password: form.password.trim() || null,
+          password: form.password || null,
         },
       });
+
+      // A new password ends old logins, so the server sends a new token for this one
+      const { token } = saved as typeof saved & { token?: string };
+      if (token) setStoredAuthToken(token);
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
@@ -216,14 +225,15 @@ export default function ProfilePage() {
                 <Camera className="h-4 w-4" />
                 Profile Photo
               </Label>
-              <Input type="file" accept="image/*" onChange={handlePhotoChange} />
+              <Input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handlePhotoChange} />
               {profileFile && <p className="text-xs text-muted-foreground">Selected: {profileFile.name}</p>}
             </div>
 
             <div className="space-y-1">
               <Label>Photo URL</Label>
               <Input
-                type="url"
+                type="text"
+                inputMode="url"
                 value={form.profileImageUrl}
                 onChange={(e) => {
                   setImageFailed(false);

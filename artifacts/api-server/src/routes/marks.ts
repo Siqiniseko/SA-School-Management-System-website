@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, marksTable, learnersTable, subjectsTable } from "@workspace/db";
+import { db, marksTable, subjectsTable, type Mark, type User } from "@workspace/db";
 import {
   ListMarksQueryParams,
   CreateMarkBody,
@@ -9,169 +9,144 @@ import {
   DeleteMarkParams,
   GetLearnerProgressParams,
 } from "@workspace/api-zod";
+import { visibleLearner, visibleLearners } from "../lib/access";
+import { allow, currentUser } from "../lib/auth";
+import { HttpError, parse, requireText } from "../lib/http";
 
 const router: IRouter = Router();
 
-async function formatMark(mark: typeof marksTable.$inferSelect) {
-  let learnerName: string | null = null;
-  let subjectName: string | null = null;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const average = (values: number[]) => (values.length ? round1(values.reduce((a, b) => a + b, 0) / values.length) : 0);
 
-  const [learner] = await db.select().from(learnersTable).where(eq(learnersTable.id, mark.learnerId));
-  if (learner) learnerName = learner.fullName;
-
-  const [subject] = await db.select().from(subjectsTable).where(eq(subjectsTable.id, mark.subjectId));
-  if (subject) subjectName = subject.name;
-
-  return {
-    id: mark.id,
-    learnerId: mark.learnerId,
-    learnerName,
-    subjectId: mark.subjectId,
-    subjectName,
-    assessmentType: mark.assessmentType,
-    assessmentName: mark.assessmentName,
-    score: parseFloat(mark.score as string),
-    maxScore: parseFloat(mark.maxScore as string),
-    percentage: parseFloat(mark.percentage as string),
-    term: mark.term,
-    grade: mark.grade,
-    recordedBy: mark.recordedBy,
-    createdAt: mark.createdAt.toISOString(),
-  };
+export async function formatMarks(marks: Mark[], learnerNames: Map<number, string>) {
+  const subjects = new Map((await db.select().from(subjectsTable)).map((s) => [s.id, s.name]));
+  return marks.map((m) => ({
+    ...m,
+    learnerName: learnerNames.get(m.learnerId) ?? null,
+    subjectName: subjects.get(m.subjectId) ?? null,
+    score: Number(m.score),
+    maxScore: Number(m.maxScore),
+    percentage: Number(m.percentage),
+    createdAt: m.createdAt.toISOString(),
+  }));
 }
 
-router.get("/marks/progress/:learnerId", async (req, res): Promise<void> => {
-  const params = GetLearnerProgressParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
+/** A learner's averages, overall and per subject */
+export async function learnerProgress(learner: { id: number; fullName: string; grade: string }) {
+  const rows = await db.select().from(marksTable).where(eq(marksTable.learnerId, learner.id)).orderBy(marksTable.id);
+  const marks = await formatMarks(rows, new Map([[learner.id, learner.fullName]]));
+  const bySubject = new Map<number, typeof marks>();
+  for (const mark of marks) bySubject.set(mark.subjectId, [...(bySubject.get(mark.subjectId) ?? []), mark]);
 
-  const [learner] = await db.select().from(learnersTable).where(eq(learnersTable.id, params.data.learnerId));
-  if (!learner) {
-    res.status(404).json({ error: "Learner not found" });
-    return;
-  }
-
-  const allMarks = await db.select().from(marksTable).where(eq(marksTable.learnerId, params.data.learnerId));
-
-  const subjectMap: Record<number, { subjectId: number; subjectName: string; scores: number[]; term: number }> = {};
-  for (const mark of allMarks) {
-    if (!subjectMap[mark.subjectId]) {
-      const [subject] = await db.select().from(subjectsTable).where(eq(subjectsTable.id, mark.subjectId));
-      subjectMap[mark.subjectId] = {
-        subjectId: mark.subjectId,
-        subjectName: subject?.name ?? "Unknown",
-        scores: [],
-        term: mark.term,
-      };
-    }
-    subjectMap[mark.subjectId].scores.push(parseFloat(mark.percentage as string));
-  }
-
-  const subjectAverages = Object.values(subjectMap).map((s) => ({
-    subjectId: s.subjectId,
-    subjectName: s.subjectName,
-    average: s.scores.length > 0 ? Math.round(s.scores.reduce((a, b) => a + b, 0) / s.scores.length * 10) / 10 : 0,
-    term: s.term,
-  }));
-
-  const allPercentages = allMarks.map((m) => parseFloat(m.percentage as string));
-  const overallAverage = allPercentages.length > 0
-    ? Math.round(allPercentages.reduce((a, b) => a + b, 0) / allPercentages.length * 10) / 10
-    : 0;
-
-  const recentMarks = await Promise.all(allMarks.slice(-5).map(formatMark));
-
-  res.json({
+  return {
     learnerId: learner.id,
     learnerName: learner.fullName,
     grade: learner.grade,
-    overallAverage,
-    subjectAverages,
-    recentMarks,
-  });
+    overallAverage: average(marks.map((m) => m.percentage)),
+    subjectAverages: [...bySubject].map(([subjectId, list]) => ({
+      subjectId,
+      subjectName: list[0].subjectName ?? "Unknown",
+      average: average(list.map((m) => m.percentage)),
+      term: list[list.length - 1].term,
+    })),
+    recentMarks: marks.slice(-5).reverse(),
+  };
+}
+
+function checkScore(score: number, maxScore: number): string {
+  if (!(maxScore > 0)) throw new HttpError(400, "The maximum mark must be more than zero");
+  if (score < 0 || score > maxScore) throw new HttpError(400, `The mark must be between 0 and ${maxScore}`);
+  return round1((score / maxScore) * 100).toString();
+}
+
+/** Teachers may only record marks for subjects they teach. */
+async function assertTeaches(user: User, subjectId: number) {
+  const [subject] = await db.select().from(subjectsTable).where(eq(subjectsTable.id, subjectId));
+  if (!subject) throw new HttpError(404, "Subject not found");
+  if (user.role === "teacher" && subject.teacherId !== user.id) throw new HttpError(403, "You do not teach this subject");
+  return subject;
+}
+
+async function ownMark(user: User, id: number): Promise<Mark> {
+  const [mark] = await db.select().from(marksTable).where(eq(marksTable.id, id));
+  if (!mark) throw new HttpError(404, "Mark not found");
+  await assertTeaches(user, mark.subjectId);
+  return mark;
+}
+
+router.get("/marks/progress/:learnerId", async (req, res): Promise<void> => {
+  const { learnerId } = parse(GetLearnerProgressParams, req.params);
+  res.json(await learnerProgress(await visibleLearner(currentUser(req), learnerId)));
 });
 
 router.get("/marks", async (req, res): Promise<void> => {
-  const params = ListMarksQueryParams.safeParse(req.query);
-  let marks = await db.select().from(marksTable);
-
-  if (params.success) {
-    if (params.data.learnerId != null) marks = marks.filter((m) => m.learnerId === params.data.learnerId);
-    if (params.data.subjectId != null) marks = marks.filter((m) => m.subjectId === params.data.subjectId);
-    if (params.data.term != null) marks = marks.filter((m) => m.term === params.data.term);
-  }
-
-  const formatted = await Promise.all(marks.map(formatMark));
-  res.json(formatted);
+  const { learnerId, subjectId, term } = parse(ListMarksQueryParams, req.query);
+  const names = new Map((await visibleLearners(currentUser(req))).map((l) => [l.id, l.fullName]));
+  const marks = (await db.select().from(marksTable).orderBy(marksTable.id)).filter(
+    (m) =>
+      names.has(m.learnerId) &&
+      (learnerId == null || m.learnerId === learnerId) &&
+      (subjectId == null || m.subjectId === subjectId) &&
+      (term == null || m.term === term),
+  );
+  res.json(await formatMarks(marks, names));
 });
 
-router.post("/marks", async (req, res): Promise<void> => {
-  const parsed = CreateMarkBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
+router.post("/marks", allow("admin", "teacher"), async (req, res): Promise<void> => {
+  const user = currentUser(req);
+  const data = parse(CreateMarkBody, req.body);
+  const subject = await assertTeaches(user, data.subjectId);
+  const learner = await visibleLearner(user, data.learnerId);
+  if (learner.grade !== subject.grade) {
+    throw new HttpError(400, `${learner.fullName} is in ${learner.grade}, but this subject is for ${subject.grade}`);
   }
+  if (![1, 2, 3, 4].includes(data.term)) throw new HttpError(400, "The term must be 1 to 4");
 
-  const percentage = Math.round((parsed.data.score / parsed.data.maxScore) * 100 * 10) / 10;
-
-  const [mark] = await db.insert(marksTable).values({
-    learnerId: parsed.data.learnerId,
-    subjectId: parsed.data.subjectId,
-    assessmentType: parsed.data.assessmentType,
-    assessmentName: parsed.data.assessmentName,
-    score: parsed.data.score.toString(),
-    maxScore: parsed.data.maxScore.toString(),
-    percentage: percentage.toString(),
-    term: parsed.data.term,
-    grade: parsed.data.grade ?? null,
-    recordedBy: parsed.data.recordedBy ?? null,
-  }).returning();
-
-  res.status(201).json(await formatMark(mark));
+  const [mark] = await db
+    .insert(marksTable)
+    .values({
+      learnerId: learner.id,
+      subjectId: subject.id,
+      assessmentType: data.assessmentType,
+      assessmentName: requireText(data.assessmentName, "Assessment name"),
+      score: data.score.toString(),
+      maxScore: data.maxScore.toString(),
+      percentage: checkScore(data.score, data.maxScore),
+      term: data.term,
+      grade: subject.grade,
+      recordedBy: user.id,
+    })
+    .returning();
+  res.status(201).json((await formatMarks([mark], new Map([[learner.id, learner.fullName]])))[0]);
 });
 
-router.patch("/marks/:id", async (req, res): Promise<void> => {
-  const params = UpdateMarkParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
+router.patch("/marks/:id", allow("admin", "teacher"), async (req, res): Promise<void> => {
+  const user = currentUser(req);
+  const { id } = parse(UpdateMarkParams, req.params);
+  const data = parse(UpdateMarkBody, req.body);
+  const existing = await ownMark(user, id);
+  const score = data.score ?? Number(existing.score);
+  const maxScore = data.maxScore ?? Number(existing.maxScore);
 
-  const parsed = UpdateMarkBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-
-  const updates: Record<string, unknown> = {};
-  if (parsed.data.score != null) updates.score = parsed.data.score.toString();
-  if (parsed.data.maxScore != null) updates.maxScore = parsed.data.maxScore.toString();
-  if (parsed.data.assessmentName != null) updates.assessmentName = parsed.data.assessmentName;
-  if (parsed.data.grade != null) updates.grade = parsed.data.grade;
-
-  if (updates.score != null && updates.maxScore != null) {
-    updates.percentage = (Math.round((Number(updates.score) / Number(updates.maxScore)) * 100 * 10) / 10).toString();
-  }
-
-  const [mark] = await db.update(marksTable).set(updates).where(eq(marksTable.id, params.data.id)).returning();
-  if (!mark) {
-    res.status(404).json({ error: "Mark not found" });
-    return;
-  }
-
-  res.json(await formatMark(mark));
+  const [mark] = await db
+    .update(marksTable)
+    .set({
+      score: score.toString(),
+      maxScore: maxScore.toString(),
+      percentage: checkScore(score, maxScore),
+      assessmentName: data.assessmentName?.trim() || existing.assessmentName,
+      grade: data.grade ?? existing.grade,
+    })
+    .where(eq(marksTable.id, id))
+    .returning();
+  const names = new Map((await visibleLearners(user)).map((l) => [l.id, l.fullName]));
+  res.json((await formatMarks([mark], names))[0]);
 });
 
-router.delete("/marks/:id", async (req, res): Promise<void> => {
-  const params = DeleteMarkParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-
-  await db.delete(marksTable).where(eq(marksTable.id, params.data.id));
+router.delete("/marks/:id", allow("admin", "teacher"), async (req, res): Promise<void> => {
+  const { id } = parse(DeleteMarkParams, req.params);
+  await ownMark(currentUser(req), id);
+  await db.delete(marksTable).where(eq(marksTable.id, id));
   res.sendStatus(204);
 });
 

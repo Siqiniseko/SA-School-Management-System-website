@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { eq } from "drizzle-orm";
 import {
   db,
@@ -8,369 +8,157 @@ import {
   subjectsTable,
   attendanceTable,
   feesTable,
-  notificationsTable,
-  marksTable,
   paymentsTable,
   timetableTable,
+  type AttendanceRecord,
+  type Learner,
+  type User,
 } from "@workspace/db";
-import {
-  GetTeacherDashboardParams,
-  GetLearnerDashboardParams,
-  GetParentDashboardParams,
-} from "@workspace/api-zod";
+import { GetTeacherDashboardParams, GetLearnerDashboardParams, GetParentDashboardParams } from "@workspace/api-zod";
+import { visibleLearners } from "../lib/access";
+import { allow, assertSelfOrAdmin } from "../lib/auth";
+import { schoolToday, schoolWeekday } from "../lib/dates";
+import { feeTotals } from "../lib/fees";
+import { HttpError, parse } from "../lib/http";
+import { learnerProgress } from "./marks";
+import { recentNotifications } from "./notifications";
+import { formatPayment } from "./payments";
+import { formatEntries } from "./timetable";
 
 const router: IRouter = Router();
 
-router.get("/dashboard/admin", async (_req, res): Promise<void> => {
+/** Late learners were still at school, so they count as attending. */
+function attendanceRate(records: AttendanceRecord[]): number {
+  const attended = records.filter((r) => r.status === "present" || r.status === "late").length;
+  return records.length ? Math.round((attended / records.length) * 1000) / 10 : 0;
+}
+
+async function dashboardUser(req: Request, userId: number, role: string): Promise<User> {
+  assertSelfOrAdmin(req, userId);
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (user?.role !== role) throw new HttpError(404, "User not found");
+  return user;
+}
+
+async function formatLearner(l: Learner) {
+  const [cls] = l.classId ? await db.select().from(classesTable).where(eq(classesTable.id, l.classId)) : [];
+  return { ...l, className: cls?.name ?? null, parentName: null, createdAt: l.createdAt.toISOString() };
+}
+
+async function recentPayments(learners: Learner[]) {
+  const names = new Map(learners.map((l) => [l.id, l.fullName]));
+  const payments = await db.select().from(paymentsTable).orderBy(paymentsTable.id);
+  return payments
+    .filter((p) => names.has(p.learnerId))
+    .slice(-5)
+    .reverse()
+    .map((p) => formatPayment(p, names.get(p.learnerId) ?? null));
+}
+
+router.get("/dashboard/admin", allow("admin"), async (_req, res): Promise<void> => {
   const learners = await db.select().from(learnersTable);
   const teachers = await db.select().from(usersTable).where(eq(usersTable.role, "teacher"));
-  const classes = await db.select().from(classesTable);
-  const subjects = await db.select().from(subjectsTable);
+  const today = await db.select().from(attendanceTable).where(eq(attendanceTable.date, schoolToday()));
+  const totals = feeTotals(await db.select().from(feesTable));
+  const [admin] = await db.select().from(usersTable).where(eq(usersTable.role, "admin"));
 
-  const today = new Date().toISOString().split("T")[0];
-  const todayAttendance = await db.select().from(attendanceTable);
-  const todayRecords = todayAttendance.filter((a) => a.date === today);
-  const presentToday = todayRecords.filter((a) => a.status === "present" || a.status === "late").length;
-  const attendanceToday = todayRecords.length > 0 ? Math.round((presentToday / todayRecords.length) * 100 * 10) / 10 : 0;
-
-  const fees = await db.select().from(feesTable);
-  const feesCollected = fees.reduce((sum, f) => sum + parseFloat(f.amountPaid as string), 0);
-  const feesOutstanding = fees.reduce((sum, f) => {
-    const total = parseFloat(f.totalAmount as string);
-    const paid = parseFloat(f.amountPaid as string);
-    return sum + Math.max(0, total - paid);
-  }, 0);
-
-  const notifications = await db.select().from(notificationsTable);
-  const recentNotifications = notifications.slice(-5).reverse().map((n) => ({
-    id: n.id,
-    title: n.title,
-    message: n.message,
-    type: n.type,
-    targetRole: n.targetRole,
-    targetUserId: n.targetUserId,
-    isRead: n.isRead,
-    sentBy: n.sentBy,
-    senderName: null,
-    createdAt: n.createdAt.toISOString(),
-  }));
-
-  const gradeMap: Record<string, number> = {};
-  for (const learner of learners) {
-    gradeMap[learner.grade] = (gradeMap[learner.grade] ?? 0) + 1;
-  }
-  const gradeDistribution = Object.entries(gradeMap).map(([grade, count]) => ({ grade, count }));
+  const grades = new Map<string, number>();
+  for (const { grade } of learners) grades.set(grade, (grades.get(grade) ?? 0) + 1);
+  const gradeNumber = (grade: string) => Number(grade.replace(/\D/g, "")) || 0; // Gr R comes first
 
   res.json({
     totalLearners: learners.length,
     totalTeachers: teachers.length,
-    totalClasses: classes.length,
-    totalSubjects: subjects.length,
-    attendanceToday,
-    feesCollected,
-    feesOutstanding,
-    recentNotifications,
-    gradeDistribution,
+    totalClasses: (await db.select().from(classesTable)).length,
+    totalSubjects: (await db.select().from(subjectsTable)).length,
+    attendanceToday: attendanceRate(today),
+    feesCollected: totals.totalCollected,
+    feesOutstanding: totals.totalOutstanding,
+    recentNotifications: await recentNotifications(admin),
+    gradeDistribution: [...grades]
+      .map(([grade, count]) => ({ grade, count }))
+      .sort((a, b) => gradeNumber(a.grade) - gradeNumber(b.grade)),
   });
 });
 
 router.get("/dashboard/teacher/:userId", async (req, res): Promise<void> => {
-  const params = GetTeacherDashboardParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-
-  const myClasses = await db.select().from(classesTable).where(eq(classesTable.teacherId, params.data.userId));
-  const mySubjects = await db.select().from(subjectsTable).where(eq(subjectsTable.teacherId, params.data.userId));
-
-  const classIds = myClasses.map((c) => c.id);
-  const allLearners = await db.select().from(learnersTable);
-  const myLearners = allLearners.filter((l) => l.classId != null && classIds.includes(l.classId));
-
-  const today = new Date().toISOString().split("T")[0];
-  const todayAttendance = await db.select().from(attendanceTable);
-  const myTodayRecords = todayAttendance.filter((a) => a.date === today && myLearners.some((l) => l.id === a.learnerId));
-  const presentToday = myTodayRecords.filter((a) => a.status === "present" || a.status === "late").length;
-  const attendanceTodayPct = myTodayRecords.length > 0 ? Math.round((presentToday / myTodayRecords.length) * 100 * 10) / 10 : 0;
-
-  const notifications = await db.select().from(notificationsTable);
-  const recentNotifications = notifications.filter((n) => n.targetRole === "teacher" || n.targetRole == null).slice(-5).reverse().map((n) => ({
-    id: n.id,
-    title: n.title,
-    message: n.message,
-    type: n.type,
-    targetRole: n.targetRole,
-    targetUserId: n.targetUserId,
-    isRead: n.isRead,
-    sentBy: n.sentBy,
-    senderName: null,
-    createdAt: n.createdAt.toISOString(),
-  }));
-
-  const formattedClasses = await Promise.all(myClasses.map(async (cls) => {
-    const learners = allLearners.filter((l) => l.classId === cls.id);
-    return {
-      id: cls.id,
-      name: cls.name,
-      grade: cls.grade,
-      teacherId: cls.teacherId,
-      teacherName: null,
-      learnerCount: learners.length,
-      createdAt: cls.createdAt.toISOString(),
-    };
-  }));
-
-  const formattedSubjects = mySubjects.map((sub) => ({
-    id: sub.id,
-    name: sub.name,
-    code: sub.code,
-    grade: sub.grade,
-    teacherId: sub.teacherId,
-    teacherName: null,
-    createdAt: sub.createdAt.toISOString(),
-  }));
+  const teacher = await dashboardUser(req, parse(GetTeacherDashboardParams, req.params).userId, "teacher");
+  const classes = await db.select().from(classesTable).where(eq(classesTable.teacherId, teacher.id));
+  const subjects = await db.select().from(subjectsTable).where(eq(subjectsTable.teacherId, teacher.id));
+  const classIds = new Set(classes.map((c) => c.id));
+  const learners = (await db.select().from(learnersTable)).filter((l) => l.classId != null && classIds.has(l.classId));
+  const learnerIds = new Set(learners.map((l) => l.id));
+  const today = await db.select().from(attendanceTable).where(eq(attendanceTable.date, schoolToday()));
 
   res.json({
-    myClasses: formattedClasses,
-    mySubjects: formattedSubjects,
-    totalLearners: myLearners.length,
-    attendanceTodayPct,
-    recentNotifications,
+    myClasses: classes.map((c) => ({
+      ...c,
+      teacherName: teacher.fullName,
+      learnerCount: learners.filter((l) => l.classId === c.id).length,
+      createdAt: c.createdAt.toISOString(),
+    })),
+    mySubjects: subjects.map((s) => ({ ...s, teacherName: teacher.fullName, createdAt: s.createdAt.toISOString() })),
+    totalLearners: learners.length,
+    attendanceTodayPct: attendanceRate(today.filter((r) => learnerIds.has(r.learnerId))),
+    recentNotifications: await recentNotifications(teacher),
     pendingAssessments: 0,
   });
 });
 
 router.get("/dashboard/learner/:userId", async (req, res): Promise<void> => {
-  const params = GetLearnerDashboardParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
+  const user = await dashboardUser(req, parse(GetLearnerDashboardParams, req.params).userId, "learner");
+  const notifications = await recentNotifications(user);
+  const [learner] = await visibleLearners(user);
+  if (!learner) {
+    res.json({ learner: null, overallAverage: 0, attendancePct: 0, recentMarks: [], notifications, timetableToday: [] });
     return;
   }
 
-  const [learnerRecord] = await db.select().from(learnersTable).where(eq(learnersTable.userId, params.data.userId));
-
-  const notifications = await db.select().from(notificationsTable);
-  const myNotifications = notifications.filter((n) => n.targetRole === "learner" || n.targetUserId === params.data.userId || n.targetRole == null).slice(-5).map((n) => ({
-    id: n.id,
-    title: n.title,
-    message: n.message,
-    type: n.type,
-    targetRole: n.targetRole,
-    targetUserId: n.targetUserId,
-    isRead: n.isRead,
-    sentBy: n.sentBy,
-    senderName: null,
-    createdAt: n.createdAt.toISOString(),
-  }));
-
-  if (!learnerRecord) {
-    res.json({
-      learner: null,
-      overallAverage: 0,
-      attendancePct: 0,
-      recentMarks: [],
-      notifications: myNotifications,
-      timetableToday: [],
-    });
-    return;
-  }
-
-  const allMarks = await db.select().from(marksTable).where(eq(marksTable.learnerId, learnerRecord.id));
-  const percentages = allMarks.map((m) => parseFloat(m.percentage as string));
-  const overallAverage = percentages.length > 0 ? Math.round(percentages.reduce((a, b) => a + b, 0) / percentages.length * 10) / 10 : 0;
-
-  const attendance = await db.select().from(attendanceTable).where(eq(attendanceTable.learnerId, learnerRecord.id));
-  const present = attendance.filter((a) => a.status === "present" || a.status === "late").length;
-  const attendancePct = attendance.length > 0 ? Math.round((present / attendance.length) * 100 * 10) / 10 : 0;
-
-  const recentMarks = allMarks.slice(-5).map((m) => ({
-    id: m.id,
-    learnerId: m.learnerId,
-    learnerName: learnerRecord.fullName,
-    subjectId: m.subjectId,
-    subjectName: null,
-    assessmentType: m.assessmentType,
-    assessmentName: m.assessmentName,
-    score: parseFloat(m.score as string),
-    maxScore: parseFloat(m.maxScore as string),
-    percentage: parseFloat(m.percentage as string),
-    term: m.term,
-    grade: m.grade,
-    recordedBy: m.recordedBy,
-    createdAt: m.createdAt.toISOString(),
-  }));
-
-  const today = new Date().toLocaleDateString("en-ZA", { weekday: "long" });
-  const timetableEntries = learnerRecord.classId
-    ? await db.select().from(timetableTable).where(eq(timetableTable.classId, learnerRecord.classId))
+  const progress = await learnerProgress(learner);
+  const attendance = await db.select().from(attendanceTable).where(eq(attendanceTable.learnerId, learner.id));
+  const lessons = learner.classId
+    ? await db.select().from(timetableTable).where(eq(timetableTable.classId, learner.classId))
     : [];
-  const timetableToday = timetableEntries.filter((e) => e.dayOfWeek === today).map((e) => ({
-    id: e.id,
-    classId: e.classId,
-    className: null,
-    subjectId: e.subjectId,
-    subjectName: null,
-    teacherId: e.teacherId,
-    teacherName: null,
-    dayOfWeek: e.dayOfWeek,
-    startTime: e.startTime,
-    endTime: e.endTime,
-    room: e.room,
-    createdAt: e.createdAt.toISOString(),
-  }));
-
   res.json({
-    learner: {
-      id: learnerRecord.id,
-      userId: learnerRecord.userId,
-      admissionNumber: learnerRecord.admissionNumber,
-      fullName: learnerRecord.fullName,
-      grade: learnerRecord.grade,
-      classId: learnerRecord.classId,
-      className: null,
-      parentId: learnerRecord.parentId,
-      parentName: null,
-      dateOfBirth: learnerRecord.dateOfBirth,
-      gender: learnerRecord.gender,
-      createdAt: learnerRecord.createdAt.toISOString(),
-    },
-    overallAverage,
-    attendancePct,
-    recentMarks,
-    notifications: myNotifications,
-    timetableToday,
+    learner: await formatLearner(learner),
+    overallAverage: progress.overallAverage,
+    attendancePct: attendanceRate(attendance),
+    recentMarks: progress.recentMarks,
+    notifications,
+    timetableToday: await formatEntries(lessons.filter((e) => e.dayOfWeek === schoolWeekday())),
   });
 });
 
 router.get("/dashboard/parent/:userId", async (req, res): Promise<void> => {
-  const params = GetParentDashboardParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-
-  const children = await db.select().from(learnersTable).where(eq(learnersTable.parentId, params.data.userId));
-
-  const formattedChildren = children.map((l) => ({
-    id: l.id,
-    userId: l.userId,
-    admissionNumber: l.admissionNumber,
-    fullName: l.fullName,
-    grade: l.grade,
-    classId: l.classId,
-    className: null,
-    parentId: l.parentId,
-    parentName: null,
-    dateOfBirth: l.dateOfBirth,
-    gender: l.gender,
-    createdAt: l.createdAt.toISOString(),
-  }));
-
-  const notifications = await db.select().from(notificationsTable);
-  const myNotifications = notifications.filter((n) => n.targetRole === "parent" || n.targetUserId === params.data.userId || n.targetRole == null).slice(-5).map((n) => ({
-    id: n.id,
-    title: n.title,
-    message: n.message,
-    type: n.type,
-    targetRole: n.targetRole,
-    targetUserId: n.targetUserId,
-    isRead: n.isRead,
-    sentBy: n.sentBy,
-    senderName: null,
-    createdAt: n.createdAt.toISOString(),
-  }));
-
-  const childIds = children.map((c) => c.id);
-  const fees = await db.select().from(feesTable);
-  const childFees = fees.filter((f) => childIds.includes(f.learnerId));
-  const outstandingFees = childFees.reduce((sum, f) => {
-    const total = parseFloat(f.totalAmount as string);
-    const paid = parseFloat(f.amountPaid as string);
-    return sum + Math.max(0, total - paid);
-  }, 0);
-
-  const payments = await db.select().from(paymentsTable);
-  const recentPayments = payments.filter((p) => childIds.includes(p.learnerId)).slice(-5).map((p) => ({
-    id: p.id,
-    feeId: p.feeId,
-    learnerId: p.learnerId,
-    learnerName: null,
-    amount: parseFloat(p.amount as string),
-    paymentMethod: p.paymentMethod,
-    referenceNumber: p.referenceNumber,
-    status: p.status,
-    processedAt: p.processedAt?.toISOString() ?? null,
-    createdAt: p.createdAt.toISOString(),
-  }));
-
-  const childrenProgress = await Promise.all(children.map(async (child) => {
-    const allMarks = await db.select().from(marksTable).where(eq(marksTable.learnerId, child.id));
-    const percentages = allMarks.map((m) => parseFloat(m.percentage as string));
-    const overallAverage = percentages.length > 0 ? Math.round(percentages.reduce((a, b) => a + b, 0) / percentages.length * 10) / 10 : 0;
-
-    return {
-      learnerId: child.id,
-      learnerName: child.fullName,
-      grade: child.grade,
-      overallAverage,
-      subjectAverages: [],
-      recentMarks: [],
-    };
-  }));
+  const parent = await dashboardUser(req, parse(GetParentDashboardParams, req.params).userId, "parent");
+  const children = await visibleLearners(parent);
+  const childIds = new Set(children.map((c) => c.id));
+  const fees = (await db.select().from(feesTable)).filter((f) => childIds.has(f.learnerId));
 
   res.json({
-    children: formattedChildren,
-    notifications: myNotifications,
-    outstandingFees,
-    recentPayments,
-    childrenProgress,
+    children: await Promise.all(children.map(formatLearner)),
+    notifications: await recentNotifications(parent),
+    outstandingFees: feeTotals(fees).totalOutstanding,
+    recentPayments: await recentPayments(children),
+    childrenProgress: await Promise.all(children.map(learnerProgress)),
   });
 });
 
-router.get("/dashboard/accountant", async (_req, res): Promise<void> => {
+router.get("/dashboard/accountant", allow("admin", "accountant"), async (_req, res): Promise<void> => {
   const fees = await db.select().from(feesTable);
-  const payments = await db.select().from(paymentsTable);
-
-  const totalRevenue = fees.reduce((sum, f) => sum + parseFloat(f.totalAmount as string), 0);
-  const totalCollected = fees.reduce((sum, f) => sum + parseFloat(f.amountPaid as string), 0);
-  const outstanding = totalRevenue - totalCollected;
-  const collectionRate = totalRevenue > 0 ? Math.round((totalCollected / totalRevenue) * 100 * 10) / 10 : 0;
-  const overdueCount = fees.filter((f) => f.status === "overdue").length;
-
-  const recentPayments = payments.slice(-5).map((p) => ({
-    id: p.id,
-    feeId: p.feeId,
-    learnerId: p.learnerId,
-    learnerName: null,
-    amount: parseFloat(p.amount as string),
-    paymentMethod: p.paymentMethod,
-    referenceNumber: p.referenceNumber,
-    status: p.status,
-    processedAt: p.processedAt?.toISOString() ?? null,
-    createdAt: p.createdAt.toISOString(),
-  }));
-
-  const termMap: Record<number, { totalAmount: number; collected: number }> = {};
-  for (const fee of fees) {
-    if (!termMap[fee.term]) termMap[fee.term] = { totalAmount: 0, collected: 0 };
-    termMap[fee.term].totalAmount += parseFloat(fee.totalAmount as string);
-    termMap[fee.term].collected += parseFloat(fee.amountPaid as string);
-  }
-  const feesByTerm = Object.entries(termMap).map(([term, data]) => ({
-    term: parseInt(term),
-    totalAmount: data.totalAmount,
-    collected: data.collected,
-    outstanding: data.totalAmount - data.collected,
-  }));
+  const totals = feeTotals(fees);
+  const terms = [...new Set(fees.map((f) => f.term))].sort();
 
   res.json({
-    totalRevenue,
-    outstanding,
-    collectionRate,
-    overdueCount,
-    recentPayments,
-    feesByTerm,
+    totalRevenue: totals.totalFees,
+    outstanding: totals.totalOutstanding,
+    collectionRate: totals.collectionRate,
+    overdueCount: totals.overdueCount,
+    recentPayments: await recentPayments(await db.select().from(learnersTable)),
+    feesByTerm: terms.map((term) => {
+      const t = feeTotals(fees.filter((f) => f.term === term));
+      return { term, totalAmount: t.totalFees, collected: t.totalCollected, outstanding: t.totalOutstanding };
+    }),
   });
 });
 

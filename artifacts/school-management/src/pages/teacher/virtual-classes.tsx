@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { useListClasses, useListSubjects } from "@workspace/api-client-react";
+import { customFetch, useListClasses, useListSubjects } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
-import { apiUrl } from "@/lib/api-url";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -54,25 +53,6 @@ function fmtDate(value: string) {
   });
 }
 
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(url), {
-    credentials: "include",
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
-  });
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(body?.error ?? `Request failed with status ${response.status}`);
-  }
-
-  if (response.status === 204) return null as T;
-  return response.json();
-}
-
 export default function TeacherVirtualClasses() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -91,7 +71,7 @@ export default function TeacherVirtualClasses() {
     if (!user?.id) return;
     setIsLoading(true);
     try {
-      const data = await api<VirtualClass[]>(`/api/virtual-classes?teacherId=${user.id}`);
+      const data = await customFetch<VirtualClass[]>(`/api/virtual-classes?teacherId=${user.id}`);
       setVirtualClasses(data);
     } catch (e: any) {
       toast({ title: "Could not load virtual classes", description: e.message, variant: "destructive" });
@@ -113,8 +93,9 @@ export default function TeacherVirtualClasses() {
 
     setSaving(true);
     try {
-      await api<VirtualClass>("/api/virtual-classes", {
+      await customFetch<VirtualClass>("/api/virtual-classes", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: form.title.trim(),
           description: form.description.trim() || null,
@@ -139,16 +120,15 @@ export default function TeacherVirtualClasses() {
   };
 
   const updateStatus = async (virtualClass: VirtualClass, status: VirtualClass["status"]) => {
+    // Open the meeting straight away: browsers block tabs that open after a delay
+    if (status === "live") window.open(virtualClass.meetingUrl, "_blank", "noopener,noreferrer");
     try {
-      const updated = await api<VirtualClass>(`/api/virtual-classes/${virtualClass.id}/status`, {
+      const updated = await customFetch<VirtualClass>(`/api/virtual-classes/${virtualClass.id}/status`, {
         method: "PATCH",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
       setVirtualClasses((current) => current.map((item) => item.id === updated.id ? updated : item));
-
-      if (status === "live") {
-        window.open(virtualClass.meetingUrl, "_blank", "noopener,noreferrer");
-      }
     } catch (e: any) {
       toast({ title: "Could not update class", description: e.message, variant: "destructive" });
     }
@@ -205,7 +185,7 @@ export default function TeacherVirtualClasses() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button onClick={() => updateStatus(virtualClass, "live")} disabled={virtualClass.status === "completed"}>
+                    <Button onClick={() => updateStatus(virtualClass, "live")} disabled={virtualClass.status === "completed" || virtualClass.status === "cancelled"}>
                       <Video className="mr-2 h-4 w-4" />
                       Start Class
                     </Button>
@@ -215,9 +195,14 @@ export default function TeacherVirtualClasses() {
                         Open Link
                       </a>
                     </Button>
-                    {virtualClass.status !== "completed" && (
+                    {virtualClass.status !== "completed" && virtualClass.status !== "cancelled" && (
                       <Button variant="ghost" onClick={() => updateStatus(virtualClass, "completed")}>
                         Complete
+                      </Button>
+                    )}
+                    {virtualClass.status === "scheduled" && (
+                      <Button variant="ghost" className="text-destructive" onClick={() => confirm("Cancel this class?") && updateStatus(virtualClass, "cancelled")}>
+                        Cancel
                       </Button>
                     )}
                   </div>

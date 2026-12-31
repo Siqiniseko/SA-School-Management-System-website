@@ -1,4 +1,4 @@
-﻿import React from "react";
+import React from "react";
 import { Link } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -111,9 +111,11 @@ export default function LandingPage() {
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>
-                <Button asChild size="lg" variant="outline" className="w-full border-white/50 bg-white/10 text-white sm:w-auto">
-                  <Link href="/login">Use Demo Account</Link>
-                </Button>
+                {import.meta.env.VITE_DEMO_MODE !== "0" && !user && (
+                  <Button asChild size="lg" variant="outline" className="w-full border-white/50 bg-white/10 text-white sm:w-auto">
+                    <Link href="/login">Use Demo Account</Link>
+                  </Button>
+                )}
               </div>
             </div>
           </div>

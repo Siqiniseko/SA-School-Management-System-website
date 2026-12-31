@@ -1,93 +1,66 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, notificationsTable, usersTable } from "@workspace/db";
-import {
-  ListNotificationsQueryParams,
-  CreateNotificationBody,
-  MarkNotificationReadParams,
-} from "@workspace/api-zod";
+import { db, notificationsTable, usersTable, type Notification, type User } from "@workspace/db";
+import { ListNotificationsQueryParams, CreateNotificationBody, MarkNotificationReadParams } from "@workspace/api-zod";
+import { allow, currentUser } from "../lib/auth";
+import { HttpError, parse, requireText } from "../lib/http";
 
 const router: IRouter = Router();
 
-async function formatNotification(n: typeof notificationsTable.$inferSelect) {
-  let senderName: string | null = null;
-  if (n.sentBy) {
-    const [sender] = await db.select().from(usersTable).where(eq(usersTable.id, n.sentBy));
-    if (sender) senderName = sender.fullName;
-  }
+/** Addressed to this person, or to their role, or to everyone */
+const isFor = (n: Notification, user: User) =>
+  n.targetUserId != null ? n.targetUserId === user.id : n.targetRole == null || n.targetRole === user.role;
 
-  return {
-    id: n.id,
-    title: n.title,
-    message: n.message,
-    type: n.type,
-    targetRole: n.targetRole,
-    targetUserId: n.targetUserId,
-    isRead: n.isRead,
-    sentBy: n.sentBy,
-    senderName,
+async function format(notifications: Notification[]) {
+  const names = new Map((await db.select().from(usersTable)).map((u) => [u.id, u.fullName]));
+  return notifications.map((n) => ({
+    ...n,
+    senderName: (n.sentBy && names.get(n.sentBy)) || null,
     createdAt: n.createdAt.toISOString(),
-  };
+  }));
+}
+
+/** The newest notices for a user, newest first */
+export async function recentNotifications(user: User, limit = 5) {
+  const all = await db.select().from(notificationsTable).orderBy(notificationsTable.id);
+  const mine = user.role === "admin" ? all : all.filter((n) => isFor(n, user));
+  return format(mine.slice(-limit).reverse());
 }
 
 router.get("/notifications", async (req, res): Promise<void> => {
-  const params = ListNotificationsQueryParams.safeParse(req.query);
-  let notifications = await db.select().from(notificationsTable).orderBy();
-
-  if (params.success) {
-    if (params.data.userId != null) {
-      notifications = notifications.filter(
-        (n) => n.targetUserId === params.data.userId || n.targetUserId == null
-      );
-    }
-    if (params.data.unreadOnly) {
-      notifications = notifications.filter((n) => !n.isRead);
-    }
-  }
-
-  const formatted = await Promise.all(notifications.map(formatNotification));
-  res.json(formatted);
+  const user = currentUser(req);
+  const { unreadOnly } = parse(ListNotificationsQueryParams, req.query);
+  const all = await db.select().from(notificationsTable).orderBy(notificationsTable.id);
+  res.json(await format(all.filter((n) => (user.role === "admin" || isFor(n, user)) && !(unreadOnly && n.isRead))));
 });
 
-router.post("/notifications", async (req, res): Promise<void> => {
-  const parsed = CreateNotificationBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
-
-  const [notification] = await db.insert(notificationsTable).values({
-    title: parsed.data.title,
-    message: parsed.data.message,
-    type: parsed.data.type,
-    targetRole: parsed.data.targetRole ?? null,
-    targetUserId: parsed.data.targetUserId ?? null,
-    sentBy: parsed.data.sentBy ?? null,
-    isRead: false,
-  }).returning();
-
-  res.status(201).json(await formatNotification(notification));
+router.post("/notifications", allow("admin"), async (req, res): Promise<void> => {
+  const data = parse(CreateNotificationBody, req.body);
+  const [notification] = await db
+    .insert(notificationsTable)
+    .values({
+      title: requireText(data.title, "Title"),
+      message: requireText(data.message, "Message"),
+      type: data.type,
+      targetRole: data.targetRole ?? null,
+      targetUserId: data.targetUserId ?? null,
+      sentBy: currentUser(req).id,
+    })
+    .returning();
+  res.status(201).json((await format([notification]))[0]);
 });
 
 router.patch("/notifications/:id/read", async (req, res): Promise<void> => {
-  const params = MarkNotificationReadParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-
+  const { id } = parse(MarkNotificationReadParams, req.params);
+  const [existing] = await db.select().from(notificationsTable).where(eq(notificationsTable.id, id));
+  // A notice to a whole role has one shared flag, so one reader must not clear it for everybody.
+  if (!existing || existing.targetUserId !== currentUser(req).id) throw new HttpError(404, "Notification not found");
   const [notification] = await db
     .update(notificationsTable)
     .set({ isRead: true })
-    .where(eq(notificationsTable.id, params.data.id))
+    .where(eq(notificationsTable.id, id))
     .returning();
-
-  if (!notification) {
-    res.status(404).json({ error: "Notification not found" });
-    return;
-  }
-
-  res.json(await formatNotification(notification));
+  res.json((await format([notification]))[0]);
 });
 
 export default router;

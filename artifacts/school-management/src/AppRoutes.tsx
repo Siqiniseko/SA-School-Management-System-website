@@ -27,6 +27,7 @@ import LearnerProgress from "@/pages/learner/progress";
 import LearnerTimetable from "@/pages/learner/timetable";
 import LearnerAttendance from "@/pages/learner/attendance";
 import LearnerMaterials from "@/pages/learner/materials";
+import LearnerVirtualClasses from "@/pages/learner/virtual-classes";
 
 import ParentDashboard from "@/pages/parent/dashboard";
 import ParentFees from "@/pages/parent/fees";
@@ -144,6 +145,9 @@ export default function AppRoutes() {
       <Route path="/learner/materials">
         <ProtectedRoute component={LearnerMaterials} allowedRoles={["learner"]} />
       </Route>
+      <Route path="/learner/virtual-classes">
+        <ProtectedRoute component={LearnerVirtualClasses} allowedRoles={["learner"]} />
+      </Route>
 
       {/* Parent routes */}
       <Route path="/dashboard/parent">
@@ -176,7 +180,7 @@ export default function AppRoutes() {
         <ProtectedRoute component={AccountantReports} allowedRoles={["accountant"]} />
       </Route>
 
-      <Route path="/:rest*">
+      <Route>
         {user ? <Redirect to={"/dashboard/" + user.role} /> : <LandingPage />}
       </Route>
     </Switch>

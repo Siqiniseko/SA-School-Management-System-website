@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import {
-  useListPayments, useProcessPayment, useListFees, useListLearners,
+  useListPayments, useProcessPayment, useUpdatePaymentStatus, useListFees, useListLearners,
   getListPaymentsQueryKey, getListFeesQueryKey,
 } from "@workspace/api-client-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,26 +15,27 @@ import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, CreditCard } from "lucide-react";
 
-function fmt(n: number) { return `R ${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
+function fmt(n: number) { return `R\u00a0${(n / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}` }
 function fmtDate(d: string | null | undefined) {
   if (!d) return "—";
   return new Date(d).toLocaleDateString("en-ZA", { dateStyle: "medium" });
 }
 
-const METHOD_LABELS: Record<string, string> = { cash: "Cash", eft: "EFT", credit_card: "Credit Card", debit_order: "Debit Order" };
+const METHOD_LABELS: Record<string, string> = { cash: "Cash", eft: "EFT", credit_card: "Credit Card", debit_card: "Debit Card", direct_deposit: "Direct Deposit" };
 
 export default function AccountantPayments() {
   const { data: payments, isLoading } = useListPayments();
   const { data: fees } = useListFees();
   const { data: learners } = useListLearners();
   const processPayment = useProcessPayment();
+  const updateStatus = useUpdatePaymentStatus();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
   const unpaidFees = (fees ?? []).filter(f => f.status !== "paid");
 
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ feeId: "", learnerId: "", amount: "", paymentMethod: "cash", cardNumber: "", cardName: "" });
+  const [form, setForm] = useState({ feeId: "", learnerId: "", amount: "", paymentMethod: "cash" });
   const [saving, setSaving] = useState(false);
 
   const selectedFee = unpaidFees.find(f => f.id.toString() === form.feeId);
@@ -57,17 +58,29 @@ export default function AccountantPayments() {
     setSaving(true);
     try {
       await processPayment.mutateAsync({
-        data: { feeId: parseInt(form.feeId), learnerId: parseInt(form.learnerId), amount, paymentMethod: form.paymentMethod as any, cardNumber: form.cardNumber || null, cardName: form.cardName || null },
+        data: { feeId: parseInt(form.feeId), learnerId: parseInt(form.learnerId), amount, paymentMethod: form.paymentMethod as any },
       });
       toast({ title: "Payment processed" });
       refresh(); setOpen(false);
-      setForm({ feeId: "", learnerId: "", amount: "", paymentMethod: "cash", cardNumber: "", cardName: "" });
+      setForm({ feeId: "", learnerId: "", amount: "", paymentMethod: "cash" });
     } catch (e: any) {
       toast({ title: "Error", description: e.message, variant: "destructive" });
     } finally { setSaving(false); }
   };
 
-  const total = (payments ?? []).reduce((s, p) => s + p.amount, 0);
+  const pending = (payments ?? []).filter(p => p.status === "pending");
+
+  const review = async (id: number, status: "completed" | "failed") => {
+    if (status === "failed" && !confirm("Mark this payment as not received?")) return;
+    try {
+      await updateStatus.mutateAsync({ id, data: { status } });
+      toast({ title: status === "completed" ? "Payment confirmed" : "Payment marked as not received" });
+    } catch (e: any) {
+      toast({ title: "Error", description: e.message, variant: "destructive" });
+    }
+  };
+
+  const total = (payments ?? []).filter(p => p.status === "completed").reduce((s, p) => s + p.amount, 0);
 
   return (
     <div className="space-y-6">
@@ -85,6 +98,26 @@ export default function AccountantPayments() {
           </div>
         </CardContent>
       </Card>
+
+      {pending.length > 0 && (
+        <Card className="border-yellow-200 bg-yellow-50">
+          <CardContent className="divide-y divide-yellow-200 pt-6">
+            <p className="pb-3 font-semibold text-yellow-900">Reported by parents: check your bank, then confirm</p>
+            {pending.map(p => (
+              <div key={p.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-medium">{p.learnerName}: {fmt(p.amount)}</p>
+                  <p className="text-sm text-muted-foreground">{METHOD_LABELS[p.paymentMethod] ?? p.paymentMethod}, {fmtDate(p.createdAt)}, {p.referenceNumber}</p>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={updateStatus.isPending} onClick={() => review(p.id, "completed")}>Confirm</Button>
+                  <Button size="sm" variant="outline" disabled={updateStatus.isPending} onClick={() => review(p.id, "failed")}>Not received</Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="p-0">
@@ -109,7 +142,7 @@ export default function AccountantPayments() {
                   <TableCell className="font-bold text-green-600">{fmt(p.amount)}</TableCell>
                   <TableCell>{METHOD_LABELS[p.paymentMethod] ?? p.paymentMethod}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{fmtDate(p.processedAt ?? p.createdAt)}</TableCell>
-                  <TableCell><span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700 capitalize">{p.status}</span></TableCell>
+                  <TableCell><span className={`text-xs font-semibold px-2 py-0.5 rounded-full capitalize ${p.status === "completed" ? "bg-green-100 text-green-700" : p.status === "pending" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700"}`}>{p.status}</span></TableCell>
                 </TableRow>
               ))}
               {!isLoading && payments?.length === 0 && (
@@ -157,23 +190,12 @@ export default function AccountantPayments() {
                     <SelectItem value="cash">Cash</SelectItem>
                     <SelectItem value="eft">EFT</SelectItem>
                     <SelectItem value="credit_card">Credit Card</SelectItem>
-                    <SelectItem value="debit_order">Debit Order</SelectItem>
+                    <SelectItem value="debit_card">Debit Card</SelectItem>
+                    <SelectItem value="direct_deposit">Direct Deposit</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
-            {form.paymentMethod === "credit_card" && (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label>Card Number</Label>
-                  <Input value={form.cardNumber} onChange={e => setForm(f => ({ ...f, cardNumber: e.target.value }))} maxLength={16} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Name on Card</Label>
-                  <Input value={form.cardName} onChange={e => setForm(f => ({ ...f, cardName: e.target.value }))} />
-                </div>
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

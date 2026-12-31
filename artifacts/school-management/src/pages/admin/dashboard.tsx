@@ -1,6 +1,7 @@
 import React from "react";
 import { useGetAdminDashboard } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatRand } from "@/lib/money";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GraduationCap, Users, BookOpen, Presentation, Banknote, Bell } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from "recharts";
@@ -43,7 +44,7 @@ export default function AdminDashboard() {
               <CardTitle className="text-sm font-medium text-muted-foreground">
                 {stat.title}
               </CardTitle>
-              <stat.icon className={`h-4 w-4 \${stat.color}`} />
+              <stat.icon className={`h-4 w-4 ${stat.color}`} />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{stat.value}</div>
@@ -62,7 +63,7 @@ export default function AdminDashboard() {
               <BarChart data={dashboard.gradeDistribution}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
                 <XAxis dataKey="grade" stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
-                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
+                <YAxis allowDecimals={false} stroke="hsl(var(--muted-foreground))" fontSize={12} tickLine={false} axisLine={false} />
                 <RechartsTooltip cursor={{ fill: 'hsl(var(--muted))' }} />
                 <Bar dataKey="count" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -80,7 +81,7 @@ export default function AdminDashboard() {
               <div className="mt-2 h-2 w-full bg-muted rounded-full overflow-hidden">
                 <div 
                   className="h-full bg-green-500" 
-                  style={{ width: `\${dashboard.attendanceToday}%` }}
+                  style={{ width: `${dashboard.attendanceToday}%` }}
                 />
               </div>
             </CardContent>
@@ -97,11 +98,11 @@ export default function AdminDashboard() {
               <div className="space-y-3">
                 <div>
                   <div className="text-sm text-muted-foreground">Collected</div>
-                  <div className="text-lg font-bold text-green-600">R {dashboard.feesCollected.toLocaleString()}</div>
+                  <div className="text-lg font-bold text-green-600">{formatRand(dashboard.feesCollected)}</div>
                 </div>
                 <div>
                   <div className="text-sm text-muted-foreground">Outstanding</div>
-                  <div className="text-lg font-bold text-destructive">R {dashboard.feesOutstanding.toLocaleString()}</div>
+                  <div className="text-lg font-bold text-destructive">{formatRand(dashboard.feesOutstanding)}</div>
                 </div>
               </div>
             </CardContent>
@@ -126,7 +127,7 @@ export default function AdminDashboard() {
                     <p className="text-sm text-muted-foreground">{notification.message}</p>
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {new Date(notification.createdAt).toLocaleDateString()}
+                    {new Date(notification.createdAt).toLocaleDateString("en-ZA")}
                   </div>
                 </div>
               ))}

@@ -165,7 +165,7 @@ function buildErrorMessage(response: Response, data: unknown): string {
 
   if (title && detail) return `${prefix}: ${title} — ${detail}`;
   if (detail) return `${prefix}: ${detail}`;
-  if (message) return `${prefix}: ${message}`;
+  if (message) return message; // our API writes these for people to read
   if (title) return `${prefix}: ${title}`;
 
   return prefix;

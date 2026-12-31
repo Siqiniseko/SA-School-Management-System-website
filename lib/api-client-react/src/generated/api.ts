@@ -31,6 +31,7 @@ import type {
   CreateSubjectBody,
   CreateTimetableEntryBody,
   CreateUserBody,
+  CreateVirtualClassBody,
   ErrorResponse,
   FeeRecord,
   FeeSummary,
@@ -48,6 +49,7 @@ import type {
   ListPaymentsParams,
   ListTimetableEntriesParams,
   ListUsersParams,
+  ListVirtualClassesParams,
   LoginRequest,
   LoginResponse,
   Mark,
@@ -66,10 +68,15 @@ import type {
   UpdateFeeRecordBody,
   UpdateLearnerBody,
   UpdateMarkBody,
+  UpdatePaymentStatusBody,
   UpdateSubjectBody,
   UpdateTimetableEntryBody,
   UpdateUserBody,
+  UpdateVirtualClassStatusBody,
+  UploadFileBody,
+  UploadFileResponse,
   User,
+  VirtualClass,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -3508,6 +3515,93 @@ export const useProcessPayment = <
 };
 
 /**
+ * @summary Confirm or reject a pending payment (accountant or admin)
+ */
+export const getUpdatePaymentStatusUrl = (id: number) => {
+  return `/api/payments/${id}/status`;
+};
+
+export const updatePaymentStatus = async (
+  id: number,
+  updatePaymentStatusBody: UpdatePaymentStatusBody,
+  options?: RequestInit,
+): Promise<Payment> => {
+  return customFetch<Payment>(getUpdatePaymentStatusUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updatePaymentStatusBody),
+  });
+};
+
+export const getUpdatePaymentStatusMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updatePaymentStatus>>,
+    TError,
+    { id: number; data: BodyType<UpdatePaymentStatusBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updatePaymentStatus>>,
+  TError,
+  { id: number; data: BodyType<UpdatePaymentStatusBody> },
+  TContext
+> => {
+  const mutationKey = ["updatePaymentStatus"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updatePaymentStatus>>,
+    { id: number; data: BodyType<UpdatePaymentStatusBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updatePaymentStatus(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdatePaymentStatusMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updatePaymentStatus>>
+>;
+export type UpdatePaymentStatusMutationBody = BodyType<UpdatePaymentStatusBody>;
+export type UpdatePaymentStatusMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Confirm or reject a pending payment (accountant or admin)
+ */
+export const useUpdatePaymentStatus = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updatePaymentStatus>>,
+    TError,
+    { id: number; data: BodyType<UpdatePaymentStatusBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updatePaymentStatus>>,
+  TError,
+  { id: number; data: BodyType<UpdatePaymentStatusBody> },
+  TContext
+> => {
+  return useMutation(getUpdatePaymentStatusMutationOptions(options));
+};
+
+/**
  * @summary Get payment receipt
  */
 export const getGetPaymentReceiptUrl = (id: number) => {
@@ -4215,6 +4309,548 @@ export const useDeleteMaterial = <
   TContext
 > => {
   return useMutation(getDeleteMaterialMutationOptions(options));
+};
+
+/**
+ * @summary Upload a profile photo or record file
+ */
+export const getUploadFileUrl = () => {
+  return `/api/uploads`;
+};
+
+export const uploadFile = async (
+  uploadFileBody: UploadFileBody,
+  options?: RequestInit,
+): Promise<UploadFileResponse> => {
+  return customFetch<UploadFileResponse>(getUploadFileUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(uploadFileBody),
+  });
+};
+
+export const getUploadFileMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadFile>>,
+    TError,
+    { data: BodyType<UploadFileBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadFile>>,
+  TError,
+  { data: BodyType<UploadFileBody> },
+  TContext
+> => {
+  const mutationKey = ["uploadFile"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadFile>>,
+    { data: BodyType<UploadFileBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return uploadFile(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UploadFileMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadFile>>
+>;
+export type UploadFileMutationBody = BodyType<UploadFileBody>;
+export type UploadFileMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Upload a profile photo or record file
+ */
+export const useUploadFile = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadFile>>,
+    TError,
+    { data: BodyType<UploadFileBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof uploadFile>>,
+  TError,
+  { data: BodyType<UploadFileBody> },
+  TContext
+> => {
+  return useMutation(getUploadFileMutationOptions(options));
+};
+
+/**
+ * @summary Get an uploaded file
+ */
+export const getGetUploadedFileUrl = (
+  folder: "profiles" | "records" | "materials",
+  fileName: string,
+) => {
+  return `/api/uploads/${folder}/${fileName}`;
+};
+
+export const getUploadedFile = async (
+  folder: "profiles" | "records" | "materials",
+  fileName: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getGetUploadedFileUrl(folder, fileName), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUploadedFileQueryKey = (
+  folder: "profiles" | "records" | "materials",
+  fileName: string,
+) => {
+  return [`/api/uploads/${folder}/${fileName}`] as const;
+};
+
+export const getGetUploadedFileQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUploadedFile>>,
+  TError = ErrorType<unknown>,
+>(
+  folder: "profiles" | "records" | "materials",
+  fileName: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUploadedFile>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetUploadedFileQueryKey(folder, fileName);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getUploadedFile>>> = ({
+    signal,
+  }) => getUploadedFile(folder, fileName, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(folder && fileName),
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUploadedFile>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUploadedFileQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUploadedFile>>
+>;
+export type GetUploadedFileQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get an uploaded file
+ */
+
+export function useGetUploadedFile<
+  TData = Awaited<ReturnType<typeof getUploadedFile>>,
+  TError = ErrorType<unknown>,
+>(
+  folder: "profiles" | "records" | "materials",
+  fileName: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUploadedFile>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUploadedFileQueryOptions(
+    folder,
+    fileName,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List virtual classes
+ */
+export const getListVirtualClassesUrl = (params?: ListVirtualClassesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/virtual-classes?${stringifiedParams}`
+    : `/api/virtual-classes`;
+};
+
+export const listVirtualClasses = async (
+  params?: ListVirtualClassesParams,
+  options?: RequestInit,
+): Promise<VirtualClass[]> => {
+  return customFetch<VirtualClass[]>(getListVirtualClassesUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListVirtualClassesQueryKey = (
+  params?: ListVirtualClassesParams,
+) => {
+  return [`/api/virtual-classes`, ...(params ? [params] : [])] as const;
+};
+
+export const getListVirtualClassesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listVirtualClasses>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListVirtualClassesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listVirtualClasses>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListVirtualClassesQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listVirtualClasses>>
+  > = ({ signal }) => listVirtualClasses(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listVirtualClasses>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListVirtualClassesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listVirtualClasses>>
+>;
+export type ListVirtualClassesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List virtual classes
+ */
+
+export function useListVirtualClasses<
+  TData = Awaited<ReturnType<typeof listVirtualClasses>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListVirtualClassesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listVirtualClasses>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListVirtualClassesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Schedule a virtual class
+ */
+export const getCreateVirtualClassUrl = () => {
+  return `/api/virtual-classes`;
+};
+
+export const createVirtualClass = async (
+  createVirtualClassBody: CreateVirtualClassBody,
+  options?: RequestInit,
+): Promise<VirtualClass> => {
+  return customFetch<VirtualClass>(getCreateVirtualClassUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createVirtualClassBody),
+  });
+};
+
+export const getCreateVirtualClassMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createVirtualClass>>,
+    TError,
+    { data: BodyType<CreateVirtualClassBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createVirtualClass>>,
+  TError,
+  { data: BodyType<CreateVirtualClassBody> },
+  TContext
+> => {
+  const mutationKey = ["createVirtualClass"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createVirtualClass>>,
+    { data: BodyType<CreateVirtualClassBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createVirtualClass(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateVirtualClassMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createVirtualClass>>
+>;
+export type CreateVirtualClassMutationBody = BodyType<CreateVirtualClassBody>;
+export type CreateVirtualClassMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Schedule a virtual class
+ */
+export const useCreateVirtualClass = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createVirtualClass>>,
+    TError,
+    { data: BodyType<CreateVirtualClassBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createVirtualClass>>,
+  TError,
+  { data: BodyType<CreateVirtualClassBody> },
+  TContext
+> => {
+  return useMutation(getCreateVirtualClassMutationOptions(options));
+};
+
+/**
+ * @summary Update virtual class status
+ */
+export const getUpdateVirtualClassStatusUrl = (id: number) => {
+  return `/api/virtual-classes/${id}/status`;
+};
+
+export const updateVirtualClassStatus = async (
+  id: number,
+  updateVirtualClassStatusBody: UpdateVirtualClassStatusBody,
+  options?: RequestInit,
+): Promise<VirtualClass> => {
+  return customFetch<VirtualClass>(getUpdateVirtualClassStatusUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateVirtualClassStatusBody),
+  });
+};
+
+export const getUpdateVirtualClassStatusMutationOptions = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateVirtualClassStatus>>,
+    TError,
+    { id: number; data: BodyType<UpdateVirtualClassStatusBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateVirtualClassStatus>>,
+  TError,
+  { id: number; data: BodyType<UpdateVirtualClassStatusBody> },
+  TContext
+> => {
+  const mutationKey = ["updateVirtualClassStatus"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateVirtualClassStatus>>,
+    { id: number; data: BodyType<UpdateVirtualClassStatusBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateVirtualClassStatus(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateVirtualClassStatusMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateVirtualClassStatus>>
+>;
+export type UpdateVirtualClassStatusMutationBody =
+  BodyType<UpdateVirtualClassStatusBody>;
+export type UpdateVirtualClassStatusMutationError = ErrorType<ErrorResponse>;
+
+/**
+ * @summary Update virtual class status
+ */
+export const useUpdateVirtualClassStatus = <
+  TError = ErrorType<ErrorResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateVirtualClassStatus>>,
+    TError,
+    { id: number; data: BodyType<UpdateVirtualClassStatusBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateVirtualClassStatus>>,
+  TError,
+  { id: number; data: BodyType<UpdateVirtualClassStatusBody> },
+  TContext
+> => {
+  return useMutation(getUpdateVirtualClassStatusMutationOptions(options));
+};
+
+/**
+ * @summary Delete virtual class
+ */
+export const getDeleteVirtualClassUrl = (id: number) => {
+  return `/api/virtual-classes/${id}`;
+};
+
+export const deleteVirtualClass = async (
+  id: number,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteVirtualClassUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteVirtualClassMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteVirtualClass>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteVirtualClass>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["deleteVirtualClass"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteVirtualClass>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteVirtualClass(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteVirtualClassMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteVirtualClass>>
+>;
+
+export type DeleteVirtualClassMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete virtual class
+ */
+export const useDeleteVirtualClass = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteVirtualClass>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteVirtualClass>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getDeleteVirtualClassMutationOptions(options));
 };
 
 /**

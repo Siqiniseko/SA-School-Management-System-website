@@ -1,12 +1,8 @@
 import { db } from "@workspace/db";
 import { usersTable, classesTable, subjectsTable, learnersTable, feesTable } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import { hashPassword } from "./lib/auth";
 import { logger } from "./lib/logger";
-import crypto from "crypto";
-
-function hashPassword(password: string): string {
-  return crypto.createHash("sha256").update(password).digest("hex");
-}
 
 export async function seedIfEmpty(): Promise<void> {
   const existing = await db.select({ count: sql<number>`count(*)` }).from(usersTable);
@@ -15,11 +11,27 @@ export async function seedIfEmpty(): Promise<void> {
     return;
   }
 
+  // For a real school set DEMO_MODE=0 and ADMIN_PASSWORD: only an admin account is created.
+  if (process.env.DEMO_MODE === "0") {
+    const password = process.env.ADMIN_PASSWORD ?? "";
+    if (password.length < 8) {
+      throw new Error("Set ADMIN_PASSWORD (at least 8 characters) before the first start with DEMO_MODE=0");
+    }
+    await db.insert(usersTable).values({
+      username: "admin",
+      passwordHash: await hashPassword(password),
+      role: "admin",
+      fullName: "Administrator",
+    });
+    logger.info("Created the admin account.");
+    return;
+  }
+
   logger.info("Seeding database with demo data...");
 
   const [admin] = await db.insert(usersTable).values({
     username: "admin",
-    passwordHash: hashPassword("admin123"),
+    passwordHash: await hashPassword("admin123"),
     role: "admin",
     fullName: "Admin User",
     email: "admin@replitacademy.co.za",
@@ -28,7 +40,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [teacher1] = await db.insert(usersTable).values({
     username: "teacher1",
-    passwordHash: hashPassword("teacher123"),
+    passwordHash: await hashPassword("teacher123"),
     role: "teacher",
     fullName: "Ms Thandi Dlamini",
     email: "thandi.dlamini@replitacademy.co.za",
@@ -37,7 +49,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [teacher2] = await db.insert(usersTable).values({
     username: "teacher2",
-    passwordHash: hashPassword("teacher123"),
+    passwordHash: await hashPassword("teacher123"),
     role: "teacher",
     fullName: "Mr Sipho Nkosi",
     email: "sipho.nkosi@replitacademy.co.za",
@@ -46,7 +58,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [teacher3] = await db.insert(usersTable).values({
     username: "teacher3",
-    passwordHash: hashPassword("teacher123"),
+    passwordHash: await hashPassword("teacher123"),
     role: "teacher",
     fullName: "Mrs Fatima Patel",
     email: "fatima.patel@replitacademy.co.za",
@@ -55,7 +67,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [learnerUser1] = await db.insert(usersTable).values({
     username: "learner1",
-    passwordHash: hashPassword("learner123"),
+    passwordHash: await hashPassword("learner123"),
     role: "learner",
     fullName: "Amahle Zulu",
     email: "amahle.zulu@replitacademy.co.za",
@@ -63,7 +75,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [learnerUser2] = await db.insert(usersTable).values({
     username: "learner2",
-    passwordHash: hashPassword("learner123"),
+    passwordHash: await hashPassword("learner123"),
     role: "learner",
     fullName: "Lethabo Mokoena",
     email: "lethabo.mokoena@replitacademy.co.za",
@@ -71,7 +83,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [learnerUser3] = await db.insert(usersTable).values({
     username: "learner3",
-    passwordHash: hashPassword("learner123"),
+    passwordHash: await hashPassword("learner123"),
     role: "learner",
     fullName: "Riyaad Jacobs",
     email: "riyaad.jacobs@replitacademy.co.za",
@@ -79,7 +91,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [parent1] = await db.insert(usersTable).values({
     username: "parent1",
-    passwordHash: hashPassword("parent123"),
+    passwordHash: await hashPassword("parent123"),
     role: "parent",
     fullName: "Mr Bongani Zulu",
     email: "bongani.zulu@gmail.com",
@@ -88,7 +100,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [parent2] = await db.insert(usersTable).values({
     username: "parent2",
-    passwordHash: hashPassword("parent123"),
+    passwordHash: await hashPassword("parent123"),
     role: "parent",
     fullName: "Mrs Priya Jacobs",
     email: "priya.jacobs@gmail.com",
@@ -97,7 +109,7 @@ export async function seedIfEmpty(): Promise<void> {
 
   const [accountant] = await db.insert(usersTable).values({
     username: "accountant1",
-    passwordHash: hashPassword("accountant123"),
+    passwordHash: await hashPassword("accountant123"),
     role: "accountant",
     fullName: "Ms Nomsa Khumalo",
     email: "nomsa.khumalo@replitacademy.co.za",
@@ -142,7 +154,7 @@ export async function seedIfEmpty(): Promise<void> {
     classId: class10A.id,
     parentId: parent1.id,
     dateOfBirth: "2009-03-15",
-    gender: "female",
+    gender: "Female",
   }).returning();
 
   const [learner2] = await db.insert(learnersTable).values({
@@ -153,7 +165,7 @@ export async function seedIfEmpty(): Promise<void> {
     classId: class11B.id,
     parentId: parent1.id,
     dateOfBirth: "2008-07-22",
-    gender: "male",
+    gender: "Male",
   }).returning();
 
   const [learner3] = await db.insert(learnersTable).values({
@@ -164,7 +176,7 @@ export async function seedIfEmpty(): Promise<void> {
     classId: class12C.id,
     parentId: parent2.id,
     dateOfBirth: "2007-11-05",
-    gender: "male",
+    gender: "Male",
   }).returning();
 
   const year = new Date().getFullYear();

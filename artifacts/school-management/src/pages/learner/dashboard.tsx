@@ -51,8 +51,8 @@ export default function LearnerDashboard() {
             <GraduationCap className="h-4 w-4 text-blue-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-3xl font-bold">{dashboard.overallAverage}%</div>
-            <p className={`text-sm font-medium mt-1 ${grade.color}`}>{grade.label}</p>
+            <div className="text-3xl font-bold">{dashboard.recentMarks.length ? `${dashboard.overallAverage}%` : "—"}</div>
+            {dashboard.recentMarks.length ? <p className={`text-sm font-medium mt-1 ${grade.color}`}>{grade.label}</p> : <p className="text-sm mt-1 text-muted-foreground">No marks yet</p>}
           </CardContent>
         </Card>
         <Card>
@@ -84,7 +84,7 @@ export default function LearnerDashboard() {
                   <div key={mark.id} className="flex items-center justify-between py-3">
                     <div>
                       <p className="font-medium">{mark.assessmentName}</p>
-                      <p className="text-sm text-muted-foreground capitalize">{mark.assessmentType} · Term {mark.term}</p>
+                      <p className="text-sm text-muted-foreground capitalize">{mark.subjectName ? `${mark.subjectName} · ` : ""}{mark.assessmentType} · Term {mark.term}</p>
                     </div>
                     <div className="text-right">
                       <p className="font-bold">{mark.score}/{mark.maxScore}</p>

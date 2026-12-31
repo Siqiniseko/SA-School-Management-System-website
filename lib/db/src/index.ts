@@ -1,4 +1,4 @@
-﻿import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { newDb } from "pg-mem";
 import pg from "pg";
 import * as schema from "./schema";
@@ -150,6 +150,16 @@ const schemaSql = `
     scheduled_at timestamptz not null,
     duration_minutes integer not null default 45,
     status text not null default 'scheduled',
+    created_at timestamptz not null default now()
+  );
+
+  create table if not exists uploads (
+    id text primary key,
+    folder text not null,
+    file_name text not null,
+    content_type text not null,
+    data text not null,
+    uploaded_by integer references users(id) on delete set null,
     created_at timestamptz not null default now()
   );
 `;

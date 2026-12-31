@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, type User } from "@workspace/db";
 import {
   ListUsersQueryParams,
   CreateUserBody,
@@ -9,15 +9,12 @@ import {
   UpdateUserBody,
   DeleteUserParams,
 } from "@workspace/api-zod";
-import crypto from "crypto";
+import { allow, assertSelfOrAdmin, createAuthToken, currentUser, hashPassword } from "../lib/auth";
+import { HttpError, parse, requireText, safeLink } from "../lib/http";
 
 const router: IRouter = Router();
 
-function hashPassword(password: string): string {
-  return crypto.createHash("sha256").update(password).digest("hex");
-}
-
-function formatUser(user: typeof usersTable.$inferSelect) {
+export function formatUser(user: User) {
   return {
     id: user.id,
     username: user.username,
@@ -30,101 +27,71 @@ function formatUser(user: typeof usersTable.$inferSelect) {
   };
 }
 
-router.get("/users", async (req, res): Promise<void> => {
-  const params = ListUsersQueryParams.safeParse(req.query);
-  let query = db.select().from(usersTable);
-
-  if (params.success && params.data.role) {
-    const users = await db.select().from(usersTable).where(eq(usersTable.role, params.data.role));
-    res.json(users.map(formatUser));
-    return;
-  }
-
-  const users = await query;
+router.get("/users", allow("admin"), async (req, res): Promise<void> => {
+  const { role } = parse(ListUsersQueryParams, req.query);
+  const users = await db
+    .select()
+    .from(usersTable)
+    .where(role ? eq(usersTable.role, role) : undefined)
+    .orderBy(usersTable.id);
   res.json(users.map(formatUser));
 });
 
-router.post("/users", async (req, res): Promise<void> => {
-  const parsed = CreateUserBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
+router.post("/users", allow("admin"), async (req, res): Promise<void> => {
+  const { password, ...rest } = parse(CreateUserBody, req.body);
+  const username = requireText(rest.username, "Username");
+  const [taken] = await db.select().from(usersTable).where(eq(usersTable.username, username));
+  if (taken) throw new HttpError(409, `The username "${username}" is already taken`);
 
-  const { password, ...rest } = parsed.data;
-  const [user] = await db.insert(usersTable).values({
-    ...rest,
-    email: rest.email ?? null,
-    phone: rest.phone ?? null,
-    passwordHash: hashPassword(password),
-  }).returning();
-
+  const [user] = await db
+    .insert(usersTable)
+    .values({
+      username,
+      role: rest.role,
+      fullName: requireText(rest.fullName, "Full name"),
+      email: rest.email?.trim() || null,
+      phone: rest.phone?.trim() || null,
+      profileImageUrl: safeLink(rest.profileImageUrl, "Photo"),
+      passwordHash: await hashPassword(password),
+    })
+    .returning();
   res.status(201).json(formatUser(user));
 });
 
 router.get("/users/:id", async (req, res): Promise<void> => {
-  const params = GetUserParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-
-  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, params.data.id));
-  if (!user) {
-    res.status(404).json({ error: "User not found" });
-    return;
-  }
-
+  const { id } = parse(GetUserParams, req.params);
+  assertSelfOrAdmin(req, id);
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, id));
+  if (!user) throw new HttpError(404, "User not found");
   res.json(formatUser(user));
 });
 
 router.patch("/users/:id", async (req, res): Promise<void> => {
-  const params = UpdateUserParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
+  const { id } = parse(UpdateUserParams, req.params);
+  assertSelfOrAdmin(req, id);
+  const data = parse(UpdateUserBody, req.body);
 
-  const parsed = UpdateUserBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
-    return;
-  }
+  // A missing field is left alone; null clears an optional one.
+  const updates: Partial<User> = {};
+  if (data.fullName != null) updates.fullName = requireText(data.fullName, "Full name");
+  if (data.email !== undefined) updates.email = data.email?.trim() || null;
+  if (data.phone !== undefined) updates.phone = data.phone?.trim() || null;
+  if (data.profileImageUrl !== undefined) updates.profileImageUrl = safeLink(data.profileImageUrl, "Photo");
+  if (data.password) updates.passwordHash = await hashPassword(data.password);
+  if (Object.keys(updates).length === 0) throw new HttpError(400, "Nothing to change");
 
-  const updates: Record<string, unknown> = {};
-  if (parsed.data.fullName != null) updates.fullName = parsed.data.fullName;
-  if (parsed.data.email != null) updates.email = parsed.data.email;
-  if (parsed.data.phone != null) updates.phone = parsed.data.phone;
-  if (parsed.data.profileImageUrl != null) updates.profileImageUrl = parsed.data.profileImageUrl;
-  if (parsed.data.password != null) updates.passwordHash = hashPassword(parsed.data.password);
+  const [user] = await db.update(usersTable).set(updates).where(eq(usersTable.id, id)).returning();
+  if (!user) throw new HttpError(404, "User not found");
 
-  if (Object.keys(updates).length === 0) {
-    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, params.data.id));
-    if (!user) {
-      res.status(404).json({ error: "User not found" });
-      return;
-    }
-    res.json(formatUser(user));
-    return;
-  }
-
-  const [user] = await db.update(usersTable).set(updates).where(eq(usersTable.id, params.data.id)).returning();
-  if (!user) {
-    res.status(404).json({ error: "User not found" });
-    return;
-  }
-
-  res.json(formatUser(user));
+  // Changing your own password ends old logins, so hand this device a new token.
+  const token = updates.passwordHash && currentUser(req).id === id ? createAuthToken(user) : undefined;
+  res.json({ ...formatUser(user), token });
 });
 
-router.delete("/users/:id", async (req, res): Promise<void> => {
-  const params = DeleteUserParams.safeParse(req.params);
-  if (!params.success) {
-    res.status(400).json({ error: params.error.message });
-    return;
-  }
-
-  await db.delete(usersTable).where(eq(usersTable.id, params.data.id));
+router.delete("/users/:id", allow("admin"), async (req, res): Promise<void> => {
+  const { id } = parse(DeleteUserParams, req.params);
+  if (id === currentUser(req).id) throw new HttpError(400, "You cannot delete your own account");
+  await db.delete(usersTable).where(eq(usersTable.id, id));
   res.sendStatus(204);
 });
 

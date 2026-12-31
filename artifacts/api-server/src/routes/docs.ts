@@ -1,9 +1,10 @@
 import { Router, type IRouter } from "express";
 import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const router: IRouter = Router();
-const specPath = path.resolve(process.cwd(), "lib/api-spec/openapi.yaml");
+// dist/index.mjs -> repository root, whichever folder the server is started from
+const specPath = fileURLToPath(new URL("../../../lib/api-spec/openapi.yaml", import.meta.url));
 
 async function readSpec() {
   return readFile(specPath, "utf8");

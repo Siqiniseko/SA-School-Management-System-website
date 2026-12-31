@@ -9,6 +9,7 @@ import type { CreateUserBodyRole } from "./createUserBodyRole";
 
 export interface CreateUserBody {
   username: string;
+  /** @minLength 8 */
   password: string;
   role: CreateUserBodyRole;
   fullName: string;

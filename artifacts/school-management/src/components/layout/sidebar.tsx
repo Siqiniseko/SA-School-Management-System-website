@@ -50,6 +50,7 @@ export function Sidebar({ className, onNavigate }: SidebarProps) {
         { label: "Timetable", href: "/learner/timetable", icon: Calendar },
         { label: "Attendance", href: "/learner/attendance", icon: ClipboardCheck },
         { label: "Materials", href: "/learner/materials", icon: FileText },
+        { label: "Virtual Classes", href: "/learner/virtual-classes", icon: Video },
       ];
       break;
     case "parent":

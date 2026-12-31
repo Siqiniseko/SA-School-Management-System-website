@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import {
   useListMarks, useCreateMark, useDeleteMark,
-  useListSubjects, useListLearners, useListClasses,
+  useListSubjects, useListLearners,
   getListMarksQueryKey,
 } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
@@ -28,7 +28,6 @@ function pctColor(pct: number) {
 export default function TeacherMarks() {
   const { user } = useAuth();
   const { data: subjects } = useListSubjects();
-  const { data: classes } = useListClasses();
   const { data: allLearners } = useListLearners();
   const { data: marks, isLoading } = useListMarks();
   const createMark = useCreateMark();
@@ -44,6 +43,9 @@ export default function TeacherMarks() {
   const [saving, setSaving] = useState(false);
   const [filterSubject, setFilterSubject] = useState("all");
 
+  const formSubject = mySubjects.find(s => s.id === parseInt(form.subjectId));
+  const subjectLearners = allLearners?.filter(l => l.grade === formSubject?.grade) ?? [];
+
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListMarksQueryKey() });
 
   const mySubjectIds = mySubjects.map(s => s.id);
@@ -56,10 +58,10 @@ export default function TeacherMarks() {
     if (!form.learnerId || !form.subjectId || !form.assessmentName || isNaN(score) || isNaN(maxScore)) {
       toast({ title: "Please fill in all required fields", variant: "destructive" }); return;
     }
+    if (score < 0 || maxScore <= 0) { toast({ title: "Marks must be positive numbers", variant: "destructive" }); return; }
     if (score > maxScore) { toast({ title: "Score cannot exceed max score", variant: "destructive" }); return; }
     setSaving(true);
     try {
-      const sub = mySubjects.find(s => s.id === parseInt(form.subjectId));
       await createMark.mutateAsync({
         data: {
           learnerId: parseInt(form.learnerId),
@@ -69,7 +71,7 @@ export default function TeacherMarks() {
           score,
           maxScore,
           term: parseInt(form.term),
-          grade: sub?.grade ?? null,
+          grade: formSubject?.grade ?? null,
           recordedBy: user?.id ?? null,
         },
       });
@@ -101,7 +103,7 @@ export default function TeacherMarks() {
           <SelectTrigger className="w-full sm:w-64"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All my subjects</SelectItem>
-            {mySubjects.map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>)}
+            {mySubjects.map(s => <SelectItem key={s.id} value={s.id.toString()}>{s.name} ({s.grade})</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
@@ -154,7 +156,7 @@ export default function TeacherMarks() {
           <div className="space-y-3 py-2">
             <div className="space-y-1">
               <Label>Subject *</Label>
-              <Select value={form.subjectId || "none"} onValueChange={v => setForm(f => ({ ...f, subjectId: v === "none" ? "" : v }))}>
+              <Select value={form.subjectId || "none"} onValueChange={v => setForm(f => ({ ...f, subjectId: v === "none" ? "" : v, learnerId: "" }))}>
                 <SelectTrigger><SelectValue placeholder="Select subject" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Select...</SelectItem>
@@ -168,7 +170,7 @@ export default function TeacherMarks() {
                 <SelectTrigger><SelectValue placeholder="Select learner" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Select...</SelectItem>
-                  {allLearners?.map(l => <SelectItem key={l.id} value={l.id.toString()}>{l.fullName} ({l.grade})</SelectItem>)}
+                  {subjectLearners.map(l => <SelectItem key={l.id} value={l.id.toString()}>{l.fullName} ({l.grade})</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
