@@ -67,6 +67,13 @@ catalog:
 
 autoInstallPeers: false
 
+# pnpm 11 and newer read this list; pnpm 10 reads onlyBuiltDependencies below
+allowBuilds:
+  '@swc/core': true
+  esbuild: true
+  msw: true
+  unrs-resolver: true
+
 onlyBuiltDependencies:
   - '@swc/core'
   - esbuild
